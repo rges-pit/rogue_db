@@ -231,6 +231,47 @@
     form.addEventListener('input', updateSectionCounts);
     form.addEventListener('change', updateSectionCounts);
 
+    // The form is kept for as long as the browser tab is open, so that a user can go to an event's
+    // page, or anywhere else, and come back to the criteria as they left them. Clear removes them.
+    // (Browser storage can be unavailable, in which case the form is just not kept.)
+    const STORAGE_KEY = 'cutfile-form';
+
+    function saveForm() {
+        const filters = {};
+        criteriaFields().filter(el => el.value !== '').forEach(el => { filters[el.name] = el.value; });
+        const state = {
+            model_types: includeBoxes.filter(box => box.checked).map(box => box.value),
+            as_of: asOfInput.value,
+            filters: filters,
+        };
+        try {
+            sessionStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+        } catch (e) { /* not kept */ }
+    }
+    form.addEventListener('input', saveForm);
+    form.addEventListener('change', saveForm);
+
+    // Fills in the form as it was left, unless the page was asked for particular criteria
+    // (in the address), which are already in the form.
+    function restoreForm() {
+        if (window.location.search !== '') return;
+        let state = null;
+        try {
+            state = JSON.parse(sessionStorage.getItem(STORAGE_KEY));
+        } catch (e) { return; }
+        if (!state || !Array.isArray(state.model_types) || typeof state.filters !== 'object' || state.filters === null) return;
+
+        fillForm(state.model_types, typeof state.as_of === 'string' ? state.as_of : '', state.filters);
+        updateAsOfNote();
+        const n = activeFields().length;
+        if (n > 0) {
+            setStatus('Showing the ' + (n === 1 ? 'criterion' : n + ' criteria') + ' you last set. ' +
+                'Search to see the results, or Clear to start again.', 'info');
+        }
+    }
+    // Once the page has loaded, so that Bootstrap (which opens the sections that hold values) has too
+    document.addEventListener('DOMContentLoaded', restoreForm);
+
     // Searched model types: flag the pills and panes of types that aren't, and keep the
     // section header in step.
     function syncModelTypes() {
@@ -268,6 +309,7 @@
         updateAsOfNote();
         updateSectionCounts();
         setStatus('');  // a "loaded <file>" message no longer describes the form
+        saveForm();  // so it comes back cleared too
     };
 
     window.saveCutfile = function () {
@@ -312,9 +354,17 @@
         }
         const unknown = cutfile.model_types.filter(t => !includeBoxes.some(box => box.value === t));
         if (unknown.length) throw new Error('That cutfile is for unknown model types: ' + unknown.join(', ') + '.');
-        includeBoxes.forEach(box => { box.checked = cutfile.model_types.includes(box.value); });
+        const unplaced = fillForm(cutfile.model_types, cutfile.timestamp, filters);
+        saveForm();
+        return unplaced;
+    }
 
-        asOfInput.value = cutfile.timestamp;
+    // Puts the model types searched, the moment searched up to ('' for no limit) and the criteria
+    // ({field name: value}) in the form, in place of what's there; returns the names it couldn't place.
+    function fillForm(modelTypes, asOf, filters) {
+        includeBoxes.forEach(box => { box.checked = modelTypes.includes(box.value); });
+
+        asOfInput.value = asOf;
         updateAsOfNote();
         criteriaFields().forEach(el => { el.value = ''; });
         const unplaced = [];
