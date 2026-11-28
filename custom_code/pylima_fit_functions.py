@@ -62,6 +62,8 @@ def run_fit(lcevent, bandpass=None, verbose=False):
         pspl_mcmc_fit = MCMC_fit.MCMCfit(pspl, MCMC_links=10000)
 
         pspl_mcmc_fit.model_parameters_guess = guess_parameters[:3]
+        set_parameter_boundaries(lcevent, pspl_mcmc_fit,
+                                 prior_model_params=pspl_model_params, verbose=True)
         pspl_mcmc_fit.fit()
 
         pspl_model_params = mcmc_parameters(current_event, pspl_model_params, pspl_mcmc_fit)
@@ -90,6 +92,8 @@ def run_fit(lcevent, bandpass=None, verbose=False):
         fspl_mcmc_fit = MCMC_fit.MCMCfit(fspl)
 
         fspl_mcmc_fit.model_parameters_guess = guess_parameters[:4]
+        set_parameter_boundaries(lcevent, fspl_mcmc_fit,
+                                 prior_model_params=fspl_model_params, verbose=True)
         fspl_mcmc_fit.fit()
 
         fspl_model_params = mcmc_parameters(current_event, fspl_model_params, fspl_mcmc_fit)
@@ -223,7 +227,7 @@ def pylima_telescopes_from_datasets(datasets, emag_limit=None):
     """
 
     # Sort the available datasets into order, giving preference to main survey datasets
-    priority_order = ['F146', 'F184', 'F213', 'I', 'ip', 'G', 'i_ZTF', 'r_ZTF', 'R', 'g_ZTF', 'gp']
+    priority_order = ['Roman_F146', 'F146', 'F184', 'F213', 'I', 'ip', 'G', 'i_ZTF', 'r_ZTF', 'R', 'g_ZTF', 'gp']
 
     dataset_order = []
     for name in priority_order:
@@ -256,7 +260,7 @@ def pylima_telescopes_from_datasets(datasets, emag_limit=None):
                                          lightcurve=photometry[mask],
                                          lightcurve_names=['time', 'mag', 'err_mag'],
                                          lightcurve_units=['JD', 'mag', 'err_mag'])
-        if name in ['F146', 'F184', 'F213']:
+        if name in ['Roman_F146', 'F146', 'F184', 'F213']:
             tel.location = 'Space'
             tel.spacecraft_name = 'L2'
         tel_list.append(tel)

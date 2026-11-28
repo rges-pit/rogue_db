@@ -139,7 +139,7 @@ def _fit_event_models(lcevent, process, nlinked_events=None):
     results['symmetry'] = general_fit_functions.calc_symmetry(lcevent)
 
     # Fit microlensing models and calculate diagnostics
-    pylima_results = pylima_fit_functions.run_fit(lcevent, verbose=False)
+    pylima_results = pylima_fit_functions.run_fit(lcevent, bandpass='Roman_F146', verbose=False)
     data_utils.store_pylima_model_lightcurves(lcevent, pylima_results)
     pspl_model, fspl_model = data_utils.store_microlensing_model_parameters(
         lcevent, process, pylima_results
