@@ -321,9 +321,14 @@ def generate_periodogram(source, power, frequency):
 
     fig, ax = plt.subplots(1, 1, figsize=(6,5))
     ax.plot(frequency, power, 'k-', linewidth=0.5)
+
     # The frequencies run over decades, a fine grid of them over half a million, and what there
     # is to see is at the low frequencies, the long periods, at the left
+    [ymin, ymax] = ax.get_ylim()
+    ymin = max(0.0, ymin)
+    ax.set_ylim([ymin, ymax])
     ax.set_xscale('log')
+    ax.tick_params(axis='x', which='both', labelrotation=45)
     ax.set_xlabel('Frequency [1/day]')
     ax.set_ylabel('Power')
 
@@ -336,7 +341,7 @@ def generate_periodogram(source, power, frequency):
     utils.replace_image_file(source.periodogram, file_name, ContentFile(buf.getvalue()))
     Target.objects.filter(pk=source.pk).update(periodogram=source.periodogram.name)
 
-    logger.info('Created periodogram picture for ' + source.name)
+    logger.info('Created periodogram plot for ' + source.name)
 
 def store_microlensing_model_parameters(event, process, pylima_results):
     """Function to store the fitted model parameters in the TOM"""

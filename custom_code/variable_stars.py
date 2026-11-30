@@ -118,6 +118,9 @@ def known_variable_positions():
 def calc_periodogram(target, lightcurve, diagnostics):
     """
     Function to calculate the Lomb-Scargle periodogram for a Source's full lightcurve
+
+    A minimum cutoff of P=0.5 d is applied because below this the periodogram
+    is dominated by noise.
     """
 
     if lightcurve is None or len(lightcurve) < 10:
@@ -129,6 +132,12 @@ def calc_periodogram(target, lightcurve, diagnostics):
 
     frequency, power = LombScargle(lightcurve[:,0], lightcurve[:,1]).autopower()
 
+    # Filter out periods lower than 0.5d as they will be noise-dominated
+    min_freq = 1.0 / 0.5
+    idx = np.where(frequency >= min_freq)
+    frequency = frequency[idx]
+    power = power[idx]
+
     max_peak = power.max()
     best_frequency = frequency[np.argmax(power)]
     period = 1.0/best_frequency
@@ -137,5 +146,7 @@ def calc_periodogram(target, lightcurve, diagnostics):
     diagnostics['period'] = period
 
     data_utils.generate_periodogram(target, power, frequency)
+
+    logger.info('Computed periodogram')
 
     return diagnostics
