@@ -22,7 +22,7 @@ def run_davenport_flare_fit(lcevent):
     logger.info('Starting Davenport flare model fit to event for source ' + lcevent.target.name)
 
     # Retrieve Roman's primary timeseries photometry from the DB
-    datasets = data_utils.get_reduced_data(lcevent)
+    datasets = data_utils.get_reduced_data(lcevent, source_name='Roman_F146')
     lightcurve = data_utils.fetch_lightcurve(datasets)
 
     # Set a cap of a minimum of ten points for a sensible fit
@@ -116,7 +116,7 @@ def run_pitkin_flare_model_fit(lcevent, nwalkers=50, n_steps=5000, discard=500, 
     logger.info('Starting Pitkin flare model fit to event for source ' + lcevent.target.name)
 
     # Retrieve Roman's primary timeseries photometry from the DB.  Convert to flux
-    datasets = data_utils.get_reduced_data(lcevent)
+    datasets = data_utils.get_reduced_data(lcevent, source_name='Roman_F146')
     lightcurve = data_utils.fetch_lightcurve(datasets)
     flux, flux_err = utils.mag_to_flux(lightcurve[:,1], lightcurve[:,2])
 
