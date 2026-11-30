@@ -287,6 +287,18 @@
     document.getElementById('model-type-includes').addEventListener('change', syncModelTypes);
     syncModelTypes();
 
+    // The button beside an event's best-fit model in the results, with its number of models, opens its row, to list all of its models in the
+    // cells of the best-fit model, and closes it. The table is replaced by each search and sort, so
+    // this is for whichever one is on the page.
+    document.getElementById('results-pane').addEventListener('click', e => {
+        const button = e.target.closest('.model-toggle');
+        if (!button) return;
+        const row = button.closest('tr');
+        const open = row.classList.toggle('models-open');
+        // The button is in the best-fit model's cell twice, as it is by it when the row is closed and open
+        row.querySelectorAll('.model-toggle').forEach(b => b.setAttribute('aria-expanded', open ? 'true' : 'false'));
+    });
+
     // Searching shows the results, wherever it was triggered from
     document.body.addEventListener('htmx:beforeRequest', e => {
         if (e.detail.elt === form) showTab('results-tab');
@@ -375,6 +387,11 @@
                 return;
             }
             el.value = value === null ? '' : value;
+            // Cutfiles saved when these were text fields can have "pspl" for "PSPL" in a menu
+            if (el.value === '' && el.tagName === 'SELECT' && typeof value === 'string') {
+                const option = Array.from(el.options).find(o => o.value.toLowerCase() === value.toLowerCase());
+                if (option) el.value = option.value;
+            }
             if (el.value === '' && value !== null && value !== '') unplaced.push(name);  // e.g. a target not in the list
         });
 

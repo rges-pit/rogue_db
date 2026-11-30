@@ -415,6 +415,39 @@ li {
   display: block;
 }
 
+/* The button that opens an event's row in the results, to list all of its models: a triangle that
+   points down while it's open */
+.cutfile-page .model-toggle .model-chevron::before {
+  content: '\25B8';
+}
+.cutfile-page .model-toggle[aria-expanded="true"] .model-chevron::before {
+  content: '\25BE';
+}
+
+/* An open row lists its models in place of the best-fit: a line each, in the model, chisq and BIC
+   cells. The lines are all the same height so that the three cells' meet, and the row's other cells
+   are lined up with the first of them. */
+.cutfile-page .all-models {
+  display: none;
+}
+.cutfile-page tr.models-open .all-models {
+  display: block;
+}
+.cutfile-page tr.models-open .best-only {
+  display: none;
+}
+.cutfile-page tr.models-open > td {
+  vertical-align: top;
+}
+.cutfile-page .model-line {
+  display: block;
+  line-height: 1.75rem;
+  white-space: nowrap;
+}
+.cutfile-page .model-line .badge {
+  vertical-align: baseline;
+}
+
 .cutfile-page .accordion {
   --bs-accordion-active-color: #fff;
   --bs-accordion-active-bg: rgba(166, 88, 225, 0.15);

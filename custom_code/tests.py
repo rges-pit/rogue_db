@@ -1,5 +1,6 @@
 from django.contrib.auth.models import User
 from django.db import IntegrityError, connection, transaction
+from django.forms import Select
 from django.http import QueryDict
 from django.test import RequestFactory, TestCase, TransactionTestCase, override_settings
 from django.test.utils import CaptureQueriesContext
@@ -3752,6 +3753,35 @@ class TestCutfileSearch(TestCase):
         self.assertEqual(self.search('model_type=pspl&event_peak_mag_max=17&event_duration_min=5'), [])
         self.assertEqual(self.search('model_type=pspl&event_peak_mag_max=17&pspl_tE_max=1'), ['CutfileA'])
 
+    def test_best_model_types_are_chosen_from_menus_of_the_names_diagnostics_gives_them(self):
+        filterset = CutfileFilterSet(QueryDict(''), queryset=EventModel.objects.all())
+        for name, choices in [('event_bestmulens_model_type', ['PSPL', 'FSPL']),
+                              ('event_bestflare_model_type', ['Davenport', 'Pitkin'])]:
+            field = filterset.form[name].field
+            self.assertIsInstance(field.widget, Select, name)
+            self.assertEqual([value for value, label in field.choices], [''] + choices, name)
+
+        # They're laid out as single fields, the same as text ones
+        layout = {f['label']: f for f in filterset.layout()['sections'][1]['fields']}
+        self.assertEqual(layout['bestmulens_model_type']['kind'], 'single')
+        self.assertEqual(layout['bestflare_model_type']['kind'], 'single')
+
+    def test_best_model_types_match_exactly(self):
+        utc = datetime.timezone.utc
+        self.modeled('CutfileA', datetime.datetime(2026, 1, 1, tzinfo=utc),
+                     bestmulens_model_type='PSPL', bestflare_model_type='Pitkin')
+        self.modeled('CutfileB', datetime.datetime(2026, 1, 1, tzinfo=utc),
+                     bestmulens_model_type='FSPL', bestflare_model_type='Davenport')
+
+        self.assertEqual(self.search('model_type=pspl&event_bestmulens_model_type=PSPL'), ['CutfileA'])
+        self.assertEqual(self.search('model_type=pspl&event_bestmulens_model_type=FSPL'), ['CutfileB'])
+        self.assertEqual(self.search('model_type=pspl&event_bestflare_model_type=Davenport'), ['CutfileB'])
+        self.assertEqual(self.search('model_type=pspl&event_bestflare_model_type=Pitkin'), ['CutfileA'])
+        self.assertEqual(self.search('model_type=pspl&event_bestmulens_model_type=PSPL&event_bestflare_model_type=Davenport'), [])
+        # Left on "Any", they don't select
+        self.assertEqual(self.search('model_type=pspl&event_bestmulens_model_type=&event_bestflare_model_type='),
+                         ['CutfileA', 'CutfileB'])
+
     def test_events_that_were_not_modeled_have_no_diagnostics_to_match(self):
         self.modeled('CutfileA', timezone.now(), peak_mag=16.0)
 
@@ -3883,6 +3913,20 @@ class TestCutfileSearch(TestCase):
                 self.assertIn(f'aria-label="{label} {word}"', field)
         # The parameters that aren't dates are as they were
         self.assertIn('type="number"', re.search(r'<input[^>]*id="id_event_duration_min"[^>]*>', html).group(0))
+
+    def test_best_model_types_are_menus_on_the_page_and_keep_the_one_chosen(self):
+        kinds = {p.name: p.kind for p in CUTFILE_EVENT_PARAMS}
+        self.assertEqual((kinds['bestmulens_model_type'], kinds['bestflare_model_type']), ('choice', 'choice'))
+
+        self.client.force_login(User.objects.create_user('menu_user'))
+        html = self.client.get(reverse('cutfiles:list'), {
+            'model_type': 'pspl', 'event_bestflare_model_type': 'Pitkin'}).content.decode()
+
+        for name, choices in [('bestmulens_model_type', ['PSPL', 'FSPL']), ('bestflare_model_type', ['Davenport', 'Pitkin'])]:
+            menu = re.search(rf'<select[^>]*id="id_event_{name}"[^>]*>(.*?)</select>', html, re.S)
+            self.assertIsNotNone(menu, name)
+            self.assertEqual(re.findall(r'<option value="([^"]*)"', menu.group(1)), [''] + choices)
+        self.assertIn('<option value="Pitkin" selected>', html)
 
     def test_a_date_that_is_not_one_is_ignored_rather_than_an_error(self):
         self.client.force_login(User.objects.create_user('dates_user'))
@@ -4040,7 +4084,7 @@ class TestCutfileSearch(TestCase):
         # A cutfile's search is limited to its moment, and says so; and so does its export
         query = '?model_type=pspl&as_of=2025-06-01T00:00:00%2B00:00'
         response = self.client.get(url + query, headers={'HX-Request': 'true'})
-        self.assertContains(response, '1 event model available up to 2025-06-01 00:00 UTC')
+        self.assertContains(response, '1 event available up to 2025-06-01 00:00 UTC')
         self.assertContains(response, 'CutfileA')
         self.assertNotContains(response, 'CutfileB')
 
@@ -4050,35 +4094,170 @@ class TestCutfileSearch(TestCase):
         self.assertEqual([r['source']['name'] for r in data['results']], ['CutfileA'])
         self.assertIsNone(self.client.get(url + '?model_type=pspl&export=json').json()['as_of'])
 
+    FITS = {'PSPL microlensing': (40.126, 12.3456), 'Pitkin flare': (45.0, 20.0),
+            'Straight line': (300.0, 310.0), 'Baseline': (400.0, 410.0)}
+
+    def fit(self, name, fits=None, process=None):
+        """
+        Give the models of the event of source `name` (those of one modeling process, if given) the
+        chisq and BIC stated, as {model type: (chisq, BIC)}. The models are made without any for most
+        types, which is a chisq of 0, and so would be the best fit of an event.
+        """
+        models = EventModel.objects.filter(event__target__name=name)
+        if process is not None:
+            models = models.filter(process=process)
+        for model_type, (chisq, bic) in (fits or self.FITS).items():
+            models.filter(model_type=model_type).update(chisq=chisq, BIC=bic)
+
+    def results(self, query_string):
+        """The response to a search from the form, and the events on the page of results"""
+        response = self.client.get(reverse('cutfiles:list') + '?' + query_string, headers={'HX-Request': 'true'})
+        return response, list(response.context['table'].page.object_list.data)
+
     @override_settings(TOM_MFA_REQUIRED=None)
     def test_results_table_columns(self):
         event = Event.objects.get(event_id='CutfileA-1')
         event.thumbnail = 'event_thumbnails/cutfile_a.png'
         event.duration = 2.0456
         event.save()
-        EventModel.objects.filter(event=event, model_type='PSPL microlensing').update(chisq=50.126, BIC=12.3456)
+        self.fit('CutfileA')
         self.client.force_login(User.objects.create_user('cutfile_user'))
 
-        response = self.client.get(reverse('cutfiles:list') + '?model_type=pspl&pspl_tE_max=1',
-                                   headers={'HX-Request': 'true'})
+        response, events = self.results('model_type=pspl&pspl_tE_max=1')
 
         table = response.context['table']
         self.assertEqual([c.verbose_name for c in table.columns],
-                         ['Source name', 'Thumbnail', 'Event ID', 'Duration [d]', 'Model type', 'Chisq', 'BIC'])
+                         ['Source name', 'Thumbnail', 'Event ID', 'Duration [d]', 'Best-fit model', 'Chisq', 'BIC'])
         self.assertContains(response, '<img src="%s"' % event.thumbnail.url)
         self.assertContains(response, 'href="%s"' % reverse('events:detail', kwargs={'pk': event.pk}))
         self.assertContains(response, 'CutfileA-1')
 
-        # Duration, chisq and BIC are shown to 2 decimal places
+        # Duration, and the best-fit model's chisq and BIC, are shown to 2 decimal places
         self.assertContains(response, '<td >2.05</td>', html=False)
-        self.assertContains(response, '<td >50.13</td>', html=False)
-        self.assertContains(response, '<td >12.35</td>', html=False)
+        self.assertContains(response, '<span class="best-only">40.13</span>')
+        self.assertContains(response, '<span class="best-only">12.35</span>')
+
+        # The best-fit model is named, and links to its parameters
+        pspl = PSPLModel.objects.get(event=event)
+        self.assertContains(response, 'hx-get="%s?model=%d"' % (reverse('eventmodels:parameters'), pspl.pk))
+        self.assertEqual(events[0].best_model_type, 'PSPL microlensing')
 
         # The columns sort by the Event's values
-        response = self.client.get(reverse('cutfiles:list') + '?model_type=pspl&sort=-duration',
-                                   headers={'HX-Request': 'true'})
-        self.assertEqual([r.record.event.event_id for r in response.context['table'].page.object_list],
-                         ['CutfileB-1', 'CutfileA-1'])
+        response, events = self.results('model_type=pspl&sort=-duration')
+        self.assertEqual([e.event_id for e in events], ['CutfileB-1', 'CutfileA-1'])
+
+    @override_settings(TOM_MFA_REQUIRED=None)
+    def test_results_have_a_row_for_each_event_not_each_model(self):
+        self.client.force_login(User.objects.create_user('cutfile_user'))
+
+        # Each event has two models of these types, both selected
+        response, events = self.results('model_type=pspl&model_type=pitkin_flare')
+
+        self.assertEqual(sorted(e.event_id for e in events), ['CutfileA-1', 'CutfileB-1'])
+        self.assertContains(response, '<p class="text-muted mb-0">2 events</p>')
+        # ...though the download is still of the models
+        self.assertEqual(self.client.get(reverse('cutfiles:list') + '?model_type=pspl&model_type=pitkin_flare&export=json')
+                         .json()['count'], 4)
+
+    @override_settings(TOM_MFA_REQUIRED=None)
+    def test_an_event_is_listed_with_all_its_current_models_best_fit_first(self):
+        self.fit('CutfileA', {'PSPL microlensing': (40.0, 10.0), 'Pitkin flare': (30.0, 20.0),
+                              'Straight line': (300.0, 310.0), 'Baseline': (None, None)})
+        self.client.force_login(User.objects.create_user('cutfile_user'))
+
+        # Only the PSPL model of the event is selected...
+        response, events = self.results('model_type=pspl&pspl_tE_max=1')
+
+        self.assertEqual([e.event_id for e in events], ['CutfileA-1'])
+        # ...but the best fit is of all: the Pitkin flare model's
+        event = events[0]
+        self.assertEqual((event.best_model_type, event.best_chisq, event.best_BIC), ('Pitkin flare', 30.0, 20.0))
+        self.assertEqual([(m['model_type'], m['chisq'], m['selected'], m['best']) for m in event.models_shown],
+                         [('Pitkin flare', 30.0, False, True), ('PSPL microlensing', 40.0, True, False),
+                          ('Straight line', 300.0, False, False), ('Baseline', None, False, False)])
+        # The model, chisq and BIC cells each list them in that order, in place of the best-fit's when
+        # the event's row is opened by its button
+        # The button is in the model cell, with the number of models: once by the best-fit when it's
+        # closed, and once by the first of the list when it's open
+        self.assertContains(response, 'model-toggle" aria-expanded="false"', count=2)
+        self.assertContains(response, '</span> 4 models</button>', count=2)
+        models, chisqs, bics = (re.findall(r'<span class="model-line[^>]*>(.*?)</span>', cell, re.S)
+                                for cell in re.findall(r'<div class="all-models">(.*?)</div>', response.content.decode(), re.S))
+        self.assertEqual([re.sub(r'<[^>]+>|\s*best fit', '', m).strip() for m in models],
+                         ['Pitkin flare', 'PSPL microlensing', 'Straight line', 'Baseline'])
+        self.assertEqual(chisqs, ['30.00', '40.00', '300.00', '\u2014'])
+        self.assertEqual(bics, ['20.00', '10.00', '310.00', '\u2014'])
+        self.assertContains(response, 'best fit</span>', count=1)
+        # Those the search didn't select are marked, in all three cells
+        self.assertContains(response, 'model-line text-secondary" title="Not selected by the search"', count=9)
+
+        # A full page has them too
+        response = self.client.get(reverse('cutfiles:list') + '?model_type=pspl&pspl_tE_max=1')
+        self.assertContains(response, 'class="all-models"', count=3)
+
+    @override_settings(TOM_MFA_REQUIRED=None)
+    def test_a_model_without_chisq_is_never_the_best_fit(self):
+        self.fit('CutfileA', {'PSPL microlensing': (None, None), 'Pitkin flare': (None, None),
+                              'Straight line': (300.0, 310.0), 'Baseline': (None, None)})
+        self.fit('CutfileB', {model_type: (None, None) for model_type in self.FITS})
+        self.client.force_login(User.objects.create_user('cutfile_user'))
+
+        response, events = self.results('model_type=pspl&model_type=straight_line')
+
+        by_id = {e.event_id: e for e in events}
+        self.assertEqual(by_id['CutfileA-1'].best_model_type, 'Straight line')
+        # An event with no model with a chisq is still a row, with no best fit
+        self.assertEqual(len(by_id), 2)
+        self.assertEqual((by_id['CutfileB-1'].best_model_type, by_id['CutfileB-1'].best_chisq), (None, None))
+        self.assertFalse(any(m['best'] for m in by_id['CutfileB-1'].models_shown))
+        # ...which the row shows as dashes, and lists its models when opened
+        # (in the model cell with the button, as well as in the chisq and BIC cells)
+        self.assertContains(response, '<span class="best-only">\u2014</span>', count=2)
+        self.assertContains(response, '<span class="best-only">\u2014 <button', count=1)
+        # (a dash for each selected model that has no chisq, and for each that has no BIC)
+        self.assertContains(response, '<span class="model-line">\u2014</span>', count=6)
+
+    @override_settings(TOM_MFA_REQUIRED=None)
+    def test_results_sort_on_the_best_fit_chisq_and_BIC_with_events_that_have_none_last(self):
+        self.fit('CutfileA', {'PSPL microlensing': (30.0, 40.0), 'Pitkin flare': (60.0, 5.0),
+                              'Straight line': (300.0, 310.0), 'Baseline': (400.0, 410.0)})
+        self.fit('CutfileB', {'PSPL microlensing': (500.0, 20.0), 'Pitkin flare': (600.0, 4.0),
+                              'Straight line': (700.0, 710.0), 'Baseline': (800.0, 810.0)})
+        target = Target.objects.create(name='CutfileC', ra=300.0, dec=10.0)
+        Event.objects.create(target=target, event_id='CutfileC-1', start_time=2460000.0, duration=1.0)
+        self.specs['CutfileC'] = (1.0, None, 0.0)
+        self.make_run('CutfileC', datetime.datetime(2020, 1, 1, tzinfo=datetime.timezone.utc))
+        self.fit('CutfileC', {model_type: (None, None) for model_type in self.FITS})
+        self.client.force_login(User.objects.create_user('cutfile_user'))
+
+        def order(sort):
+            return [e.event_id[:-2] for e in self.results('model_type=pspl&model_type=pitkin_flare&sort=' + sort)[1]]
+
+        # The best fit of A is its PSPL model (chisq 30, BIC 40), and of B its PSPL model (500, 20):
+        # the BIC is the best fit's, not the lowest of its models
+        self.assertEqual(order('best_chisq'), ['CutfileA', 'CutfileB', 'CutfileC'])
+        self.assertEqual(order('-best_chisq'), ['CutfileB', 'CutfileA', 'CutfileC'])
+        self.assertEqual(order('best_BIC'), ['CutfileB', 'CutfileA', 'CutfileC'])
+        self.assertEqual(order('-best_BIC'), ['CutfileA', 'CutfileB', 'CutfileC'])
+
+    @override_settings(TOM_MFA_REQUIRED=None)
+    def test_only_the_latest_modeling_counts_towards_the_best_fit_as_of_the_search(self):
+        utc = datetime.timezone.utc
+        self.fit('CutfileA', {'PSPL microlensing': (1.0, 1.0), 'Pitkin flare': (2.0, 2.0),
+                              'Straight line': (3.0, 3.0), 'Baseline': (4.0, 4.0)})
+        process, _ = self.make_run('CutfileA', datetime.datetime(2026, 1, 1, tzinfo=utc))
+        self.fit('CutfileA', {'PSPL microlensing': (30.0, 31.0), 'Pitkin flare': (32.0, 33.0),
+                              'Straight line': (34.0, 35.0), 'Baseline': (36.0, 37.0)}, process=process)
+        # A modeling that hasn't completed isn't one either
+        running, _ = self.make_run('CutfileA', datetime.datetime(2026, 2, 1, tzinfo=utc), status='Running')
+        self.fit('CutfileA', {'PSPL microlensing': (0.5, 0.5)}, process=running)
+        self.client.force_login(User.objects.create_user('cutfile_user'))
+
+        _, events = self.results('model_type=pspl&pspl_tE_max=1')
+        self.assertEqual((events[0].best_chisq, len(events[0].models_shown)), (30.0, 4))
+
+        _, events = self.results('model_type=pspl&pspl_tE_max=1&as_of=2025-06-01T00:00:00%2B00:00')
+        self.assertEqual((events[0].best_chisq, len(events[0].models_shown)), (1.0, 4))
 
     @override_settings(TOM_MFA_REQUIRED=None)
     def test_export_json(self):
@@ -4188,7 +4367,7 @@ class TestCutfileSearch(TestCase):
         # A search from the form is an HTMX request, answered with just the table
         response = self.client.get(url + '?model_type=pspl&pspl_tE_max=1', headers={'HX-Request': 'true'})
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, '1 event model')
+        self.assertContains(response, '<p class="text-muted mb-0">1 event</p>')
         self.assertContains(response, 'CutfileA')
         self.assertNotContains(response, 'CutfileB')
         self.assertNotContains(response, '<html')

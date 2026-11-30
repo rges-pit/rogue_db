@@ -1,7 +1,9 @@
 import django_tables2 as tables
 
+from django.db.models import F
 from django.urls import reverse
-from django.utils.html import format_html
+from django.utils.html import format_html, format_html_join
+from django.utils.safestring import mark_safe
 
 from tom_common.htmx_table import HTMXTable
 from .models import RGESAlert, EventModel, Event
@@ -222,50 +224,129 @@ class TargetTable(HTMXTable):
 
 class CutfileTable(EventRenderMixin, HTMXTable):
     """
-    Results of a cutfile search: one row per EventModel, with the lightcurve thumbnail
-    and identifying details of the Event it belongs to.
+    Results of a cutfile search: one row per Event that has a model the search selected, with its
+    lightcurve thumbnail and its best-fit model (the one with the lowest chisq). A button opens the
+    row out, so that the model, chisq and BIC cells list all of the event's current models, a line
+    each and in the same order, in place of the best-fit's. The button is in the model cell, with the
+    number of models. The view adds the best model's values (see
+    filters.annotate_best_model) and the list (models_shown) to each event.
 
     Separate from EventModelTable (used by the Event Models page) because the columns differ.
     """
 
     target = tables.Column(
-        accessor='event__target',
-        order_by='event__target__name',
+        order_by='target__name',
         verbose_name='Source name',
         linkify=True,
         attrs={"a": {"hx-boost": "false"}}
     )
-    thumbnail = tables.Column(accessor='event__thumbnail', orderable=False)
-    event_id = tables.Column(
-        accessor='event__event_id',
-        order_by='event__event_id',
-        verbose_name='Event ID'
-    )
-    duration = tables.Column(
-        accessor='event__duration',
-        order_by='event__duration',
-        verbose_name='Duration [d]'
-    )
+    thumbnail = tables.Column(orderable=False)
+    event_id = tables.Column(verbose_name='Event ID')
+    duration = tables.Column(verbose_name='Duration [d]')
+    # These render even when there's no best-fit model, for the list of models in its place
+    best_model_type = tables.Column(verbose_name='Best-fit model', empty_values=())
+    best_chisq = tables.Column(verbose_name='Chisq', empty_values=())
+    best_BIC = tables.Column(verbose_name='BIC', empty_values=())
 
     class Meta(HTMXTable.Meta):
-        model = EventModel
+        model = Event
         fields = [
-            'target', 'thumbnail', 'event_id', 'duration', 'model_type', 'chisq', 'BIC'
+            'target', 'thumbnail', 'event_id', 'duration', 'best_model_type', 'best_chisq', 'best_BIC'
         ]
         exclude = ['selection']
 
     partial_template_name = "custom_code/partials/eventmodel_table.html"
 
-    render_model_type = EventModelTable.render_model_type
+    @staticmethod
+    def toggle(models):
+        """
+        The button that opens the row out to list the event's models, and closes it (see the cutfile
+        page's script), with how many there are. It's in the cell in both states, for the list has
+        the one that's shown when the row is open.
+        """
+        if not models:
+            return ''
+        return format_html(
+            ' <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2 ms-1 model-toggle" '
+            'aria-expanded="false"><span class="model-chevron" aria-hidden="true"></span> {} model{}</button>',
+            len(models), '' if len(models) == 1 else 's',
+        )
 
-    # Missing values never reach these: django-tables2 shows its default in their place
+    @staticmethod
+    def cell(best, lines):
+        """
+        A cell that is the best-fit's value, or, when the row is open, the lines of all the models.
+        Each of the lines is the same height, so that those of the three cells meet.
+        """
+        return format_html('<span class="best-only">{}</span><div class="all-models">{}</div>', best, lines)
+
+    @staticmethod
+    def model_lines(models, show):
+        """A line of a cell for each model, shown by `show`; those that the search didn't select are muted"""
+        return format_html_join(
+            '', '<span class="model-line{}"{}>{}</span>',
+            (('' if model['selected'] else ' text-secondary',
+              '' if model['selected'] else mark_safe(' title="Not selected by the search"'),
+              show(model)) for model in models),
+        )
+
+    def render_best_model_type(self, value, record):
+        def link(model_pk, name):
+            return format_html(
+                '<a href="#" hx-get="{}" hx-target="#model-parameters-container" '
+                'hx-swap="innerHTML" hx-indicator="#model-parameters-progress">{}</a>',
+                parameters_url(model_pk), name,
+            )
+
+        models = getattr(record, 'models_shown', [])
+
+        def show(model):
+            # The first of the models is the best fit, if there is one: where the button is, as it is by the best fit
+            best = mark_safe(' <span class="badge text-bg-success">best fit</span>') if model['best'] else ''
+            return format_html('{}{}{}', link(model['pk'], model['model_type']), best,
+                               self.toggle(models) if model is models[0] else '')
+
+        best = format_html('{}{}', link(record.best_model_pk, value) if value else DASH, self.toggle(models))
+        return self.cell(best, self.model_lines(models, show))
+
+    def render_best_chisq(self, value, record):
+        return self.cell(
+            number(value), self.model_lines(getattr(record, 'models_shown', []), lambda model: number(model['chisq'])))
+
+    def render_best_BIC(self, value, record):
+        return self.cell(
+            number(value), self.model_lines(getattr(record, 'models_shown', []), lambda model: number(model['BIC'])))
+
     def render_duration(self, value):
         return f'{value:.2f}'
-
-    render_chisq = render_BIC = render_duration
 
     def render_event_id(self, value, record):
         if not value:
             return value
-        url = reverse('events:detail', kwargs={'pk': record.event_id})
+        url = reverse('events:detail', kwargs={'pk': record.pk})
         return format_html('<a href="{}" hx-boost="false">{}</a>', url, value)
+
+    # An event with no best model (none of its models has a chisq) comes last, whichever way it is sorted
+    def order_best_chisq(self, queryset, is_descending):
+        return self.order_nulls_last(queryset, 'best_chisq', is_descending), True
+
+    def order_best_BIC(self, queryset, is_descending):
+        return self.order_nulls_last(queryset, 'best_BIC', is_descending), True
+
+    @staticmethod
+    def order_nulls_last(queryset, name, is_descending):
+        ordering = F(name).desc(nulls_last=True) if is_descending else F(name).asc(nulls_last=True)
+        return queryset.order_by(ordering, 'pk')
+
+
+DASH = '\u2014'
+
+
+def number(value):
+    """A chisq or BIC as the table shows it: 2 decimal places, or a dash if there isn't one"""
+    return DASH if value is None else f'{value:.2f}'
+
+
+def parameters_url(model_pk):
+    """Where the fit parameters of a model are got from, to show them on the page"""
+    return f"{reverse('eventmodels:parameters')}?model={model_pk}"

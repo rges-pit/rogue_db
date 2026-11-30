@@ -3,7 +3,7 @@ from dataclasses import dataclass
 
 from django import forms
 from django.db import models
-from django.db.models import CharField, OuterRef, Q, Subquery
+from django.db.models import CharField, F, OuterRef, Q, Subquery
 from django.db.models.functions import Cast
 from django.http import QueryDict
 from crispy_forms.layout import Layout, Row, Column
@@ -281,11 +281,13 @@ class EventModelFilterSet(HTMXTableFilterSet):
 class CutfileParam:
     """
     One searchable parameter: a min/max pair ('number'), a range of dates ('date': a first and last
-    day, both included, which the same min/max names are used for) or a contains-match ('text').
+    day, both included, which the same min/max names are used for), a contains-match ('text') or
+    one of a few values ('choice': chosen from a menu of the choices).
     """
     name: str    # model field name
     label: str
     kind: str = 'number'
+    choices: tuple = ()
 
 
 @dataclass(frozen=True)
@@ -401,6 +403,32 @@ def current_models(queryset, as_of=None):
     return queryset.filter(process=latest_completed_process(as_of))
 
 
+# What the best model of an event is annotated as (see annotate_best_model): attribute -> EventModel field
+BEST_MODEL_FIELDS = {
+    'best_model_pk': 'pk', 'best_model_type': 'model_type', 'best_chisq': 'chisq', 'best_BIC': 'BIC',
+}
+
+
+def models_by_chisq():
+    """An ordering of EventModels with the lowest chisq first, and those with none last"""
+    return F('chisq').asc(nulls_last=True)
+
+
+def annotate_best_model(queryset, as_of=None):
+    """
+    A queryset of events, each with its best-fit model's type, chisq and BIC as attributes (named in
+    BEST_MODEL_FIELDS), so that tables can show them and sort on them. The best-fit model is the one
+    with the lowest chisq of the event's current models (see current_models): a model with no chisq
+    can't be compared, so isn't one, and the earliest made is taken of equals. NULL for an event that
+    has no model to take.
+    """
+    best = current_models(EventModel.objects.filter(event=OuterRef('pk')), as_of)
+    best = best.exclude(chisq=None).order_by(models_by_chisq(), 'pk')
+    return queryset.annotate(**{
+        name: Subquery(best.values(field)[:1]) for name, field in BEST_MODEL_FIELDS.items()
+    })
+
+
 def latest_event_diagnostics(as_of=None):
     """
     The EventDiagnostics that count as an event's current ones: those of its most recently completed
@@ -479,6 +507,21 @@ _EVENT_PARAM_LABELS = {
 }
 
 
+# The event parameters that have only a few values, which are chosen from a menu. They are the names of
+# the best microlensing and flare models, as made by calc_mulens_diagnostics and calc_flare_diagnostics
+# (diagnostics.py) from the model type: its name without the word 'microlensing' or 'flare'.
+def _model_names(word, *model_types):
+    return tuple(str(model_type.value).replace(word, '').strip() for model_type in model_types)
+
+
+_EVENT_PARAM_CHOICES = {
+    'bestmulens_model_type': _model_names(
+        'microlensing', EventModel.ModelTypes.pspl, EventModel.ModelTypes.fspl),
+    'bestflare_model_type': _model_names(
+        'flare', EventModel.ModelTypes.davenport_flare, EventModel.ModelTypes.pitkin_flare),
+}
+
+
 def _param_kind(field):
     """How a model field is searched: by a range of dates, a range of numbers or the text it contains"""
     if isinstance(field, (models.DateTimeField, models.DateField)):
@@ -496,7 +539,9 @@ def _event_params():
         params.append(CutfileParam(field.name, _EVENT_PARAM_LABELS.get(field.name, field.name), kind))
     for name in EVENT_DIAGNOSTIC_FIELDS:
         kind = _param_kind(EventDiagnostics._meta.get_field(name))
-        params.append(CutfileParam(name, _EVENT_PARAM_LABELS.get(name, name), kind))
+        choices = _EVENT_PARAM_CHOICES.get(name, ())
+        params.append(CutfileParam(name, _EVENT_PARAM_LABELS.get(name, name), 'choice' if choices else kind,
+                                   choices))
     return tuple(params)
 
 
@@ -570,6 +615,12 @@ def _param_filters(group, lookup_prefix, params):
             new = {f'{group}_{param.name}': django_filters.CharFilter(
                 field_name=path, lookup_expr='icontains', label=param.label,
                 widget=forms.TextInput(attrs={'class': _INPUT_CLASS, 'aria-label': param.label}),
+            )}
+        elif param.kind == 'choice':
+            new = {f'{group}_{param.name}': django_filters.ChoiceFilter(
+                field_name=path, lookup_expr='exact', label=param.label,
+                choices=[(choice, choice) for choice in param.choices], empty_label='Any',
+                widget=forms.Select(attrs={'class': 'form-select form-select-sm', 'aria-label': param.label}),
             )}
         elif param.kind == 'date':
             # Whole days, in the time zone of the site (a time of day is of no use to someone choosing
@@ -732,7 +783,7 @@ class _CutfileFilterSetBase(HTMXTableFilterSet):
         fields = []
         for param in params:
             base = f'{group}_{param.name}'
-            if param.kind == 'text':
+            if param.kind in ('text', 'choice'):
                 bound = [form[base]]
                 fields.append({'label': param.label, 'kind': 'single', 'field': bound[0]})
             else:

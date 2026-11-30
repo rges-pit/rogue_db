@@ -28,7 +28,8 @@ from .models import (RGESAlert, Event, EventModel, AlertIngest, ModelingProcess,
 from .filters import (
     RGESAlertFilterSet, EventModelFilterSet, CutfileFilterSet, EventFilterSet,
     CUTFILE_SOURCE_PARAMS, DIAGNOSTIC_FIELDS, latest_diagnostics_by_target,
-    annotate_event_diagnostics, latest_event_diagnostics, latest_event_diagnostics_by_event, current_models
+    annotate_event_diagnostics, latest_event_diagnostics, latest_event_diagnostics_by_event, current_models,
+    annotate_best_model, models_by_chisq
 )
 from .tables import (RGESAlertTable, EventModelTable, EventTable, TargetEventTable, CutfileTable,
                      EVENT_TABLE_DIAGNOSTICS)
@@ -444,9 +445,10 @@ class TargetCutfileView(LoginRequiredMixin, HTMXTableViewMixin, FilterView):
     This view enables a user to select EventModels of any of the model types
     (all of them by default) using min/max thresholds on each type's own
     parameters and on the parameters of the models' Events and Sources, and see
-    the matching models displayed as a list. The query form can also be saved to,
-    and reloaded from, a cutfile; a cutfile is stamped with a moment, and only
-    finds models created up to then.
+    the events that have matching models displayed as a list, with each event's
+    best-fit model (that with the lowest chisq) and all of its current models.
+    The query form can also be saved to, and reloaded from, a cutfile; a cutfile
+    is stamped with a moment, and only finds models created up to then.
     Requires the user to be logged in.
     """
     template_name = 'custom_code/target_cutfile_list.html'
@@ -461,9 +463,39 @@ class TargetCutfileView(LoginRequiredMixin, HTMXTableViewMixin, FilterView):
     # Query parameters that shape the results page, rather than selecting what's in it
     NON_CRITERIA_PARAMS = ('export', 'sort', 'page')
 
-    def get_queryset(self, *args, **kwargs):
-        # The results table shows each model's target, reached via its event
-        return super().get_queryset(*args, **kwargs).select_related('event__target')
+    def get_table_data(self):
+        """
+        The table has a row for each event that has a model the search selected (whose best-fit model,
+        which isn't necessarily one of those, is added), newest first unless sorted otherwise.
+        """
+        found = self.object_list.order_by().filter(event__isnull=False)
+        events = Event.objects.filter(pk__in=found.values('event')).select_related('target')
+        events = annotate_best_model(events, self.filterset.cutoff)
+        return events.order_by('-start_time', '-pk')
+
+    def attach_models(self, events):
+        """
+        Gives each of the events (those on the page of results) the list of all its current models, for
+        the results to open out to show: best-fit first, then by chisq, and those that the search
+        selected marked as such. Any model of an event is shown, and not only those that were selected
+        (which are of the types searched, and meet the thresholds for them), as the events are
+        selected by their models but are of all of them.
+        """
+        ids = [event.pk for event in events]
+        models = current_models(EventModel.objects.filter(event__in=ids), self.filterset.cutoff)
+        models = models.order_by(models_by_chisq(), 'pk')
+        selected = set(self.object_list.filter(event__in=ids).values_list('pk', flat=True))
+
+        shown = {event.pk: [] for event in events}
+        for model in models:
+            shown[model.event_id].append({
+                'pk': model.pk, 'model_type': model.model_type, 'chisq': model.chisq, 'BIC': model.BIC,
+                'selected': model.pk in selected,
+                # The first with a chisq is the best-fit, as annotate_best_model has it
+                'best': model.chisq is not None and not any(m['best'] for m in shown[model.event_id]),
+            })
+        for event in events:
+            event.models_shown = shown[event.pk]
 
     def get(self, request, *args, **kwargs):
         if request.GET.get('export') == 'json':
@@ -563,6 +595,12 @@ class TargetCutfileView(LoginRequiredMixin, HTMXTableViewMixin, FilterView):
         """
         context = super().get_context_data(*args, **kwargs)
         context['show_record_count'] = True
+        context['count_label'] = 'event'
+        table = context['table']
+        if table.page is not None:
+            self.attach_models(list(table.page.object_list.data))
+        # The view's own paginator is of the models that were found, and the table's of the events
+        context['record_count'] = table.paginator.count if table.paginator is not None else 0
         context['cutfile_layout'] = context['filter'].layout()
         context['as_of'] = context['filter'].cutoff
         context['searched_at'] = timezone.now().isoformat()
