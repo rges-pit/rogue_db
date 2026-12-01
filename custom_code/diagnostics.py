@@ -50,8 +50,8 @@ def compare_mulens_with_straightline(model1, model2, results):
     """
 
     # Calculate the difference between the chi2 values and the BIC
-    delta_chisq = model1.chisq - model2.chisq
-    delta_bic = model1.BIC - model2.BIC
+    delta_chisq = model2.chisq - model1.chisq
+    delta_bic = model2.BIC - model1.BIC
 
     # Add these to the results, which become the EventDiagnostics of the modeling
     if model1.model_type == 'PSPL microlensing' and model2.model_type == 'Straight line':
