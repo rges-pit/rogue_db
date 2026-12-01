@@ -33,7 +33,7 @@ class Command(BaseCommand):
 
     def add_arguments(self, parser):
         parser.add_argument('catalog_path', help='Path to the ASCII catalog file')
-        parser.add_argument('format', help='Catalog format {MOA, OGLE, OGLE_TYPED, PRIME}')
+        parser.add_argument('format', help='Catalog format {MOA, OGLE, OGLE_TYPED, PRIME, PRIME_SCAN}')
 
     def handle(self, *args, **options):
 
@@ -52,8 +52,11 @@ class Command(BaseCommand):
         elif catalog_format == 'PRIME':
             use_id = 'prime_id'
             catalog_entries = self.parse_prime_catalog(options)
+        elif catalog_format == 'PRIME_SCAN':
+            use_id = 'prime_id'
+            catalog_entries = self.parse_primescan_catalog(options)
         else:
-            raise CommandError('Unknown catalog format ' + options['format'] + ', expected MOA, OGLE, OGLE_TYPED or PRIME')
+            raise CommandError('Unknown catalog format ' + options['format'] + ', expected MOA, OGLE, OGLE_TYPED, PRIME or PRIME_SCAN')
         logger.info('Read ' + str(len(catalog_entries)) + ' entries from catalog')
 
         # Only the typed catalogs say what type their stars are
@@ -299,6 +302,47 @@ class Command(BaseCommand):
                 'type': entries[10]
             }
             for entries in lines
+        ]
+
+        return self.remove_internal_duplicates(catalog_entries)
+
+    def parse_primescan_catalog(self, options):
+        """
+        Method to parse the variable star catalog from the PRIME survey's visual scan process
+
+        The file has the following columns:
+            1 - Field
+            2 - Passband
+            3 - Chip
+            4,5 - Sequence number?
+            6 - CV subtype
+            7 - Centroid X on chip
+            8 - Centroid Y on chip
+            9 - RA
+            10 - Dec
+            11 - Label
+        """
+
+        if not path.isfile(options['catalog_path']):
+            raise CommandError('Cannot find input catalog ' + options['catalog_path'])
+
+        with open(options['catalog_path'], 'r') as f:
+            header, *body = f.read().splitlines()
+        lines = [line.split() for line in body if (line.strip() and '#' not in line)]
+
+        positions = [
+            SkyCoord(entries[6], entries[7], frame='icrs', unit=(u.hourangle, u.deg))
+            for entries in lines
+        ]
+
+        catalog_entries = [
+            {
+                'prime_id': entries[0] + '_' + entries[4],
+                'ra': positions[i].ra.deg, 'dec': positions[i].dec.deg,
+                'moa_id': None, 'vvv_id': None, 'gaia_id': None, 'ogle_id': None,
+                'type': entries[10] + '-' + entries[5]
+            }
+            for i,entries in enumerate(lines)
         ]
 
         return self.remove_internal_duplicates(catalog_entries)
