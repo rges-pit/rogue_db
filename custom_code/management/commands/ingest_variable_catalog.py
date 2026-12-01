@@ -33,7 +33,7 @@ class Command(BaseCommand):
 
     def add_arguments(self, parser):
         parser.add_argument('catalog_path', help='Path to the ASCII catalog file')
-        parser.add_argument('format', help='Catalog format {MOA, OGLE, OGLE_TYPED}')
+        parser.add_argument('format', help='Catalog format {MOA, OGLE, OGLE_TYPED, PRIME}')
 
     def handle(self, *args, **options):
 
@@ -49,8 +49,11 @@ class Command(BaseCommand):
         elif catalog_format == 'OGLE_TYPED':
             use_id = 'ogle_id'
             catalog_entries = self.parse_ogle_typed_catalog(options)
+        elif catalog_format == 'PRIME':
+            use_id = 'prime_id'
+            catalog_entries = self.parse_prime_catalog(options)
         else:
-            raise CommandError('Unknown catalog format ' + options['format'] + ', expected MOA, OGLE or OGLE_TYPED')
+            raise CommandError('Unknown catalog format ' + options['format'] + ', expected MOA, OGLE, OGLE_TYPED or PRIME')
         logger.info('Read ' + str(len(catalog_entries)) + ' entries from catalog')
 
         # Only the typed catalogs say what type their stars are
@@ -193,7 +196,7 @@ class Command(BaseCommand):
             {
                 'moa_id': entries[0],
                 'ra': ra, 'dec': dec,
-                'ogle_id': None, 'vvv_id': None, 'gaia_id': None,
+                'ogle_id': None, 'vvv_id': None, 'gaia_id': None, 'prime_id': None,
                 'type': ' '.join(entries[4:])
             }
             for entries, ra, dec in zip(lines, s.ra.deg, s.dec.deg)
@@ -219,7 +222,7 @@ class Command(BaseCommand):
             {
                 'ogle_id': entries[0],
                 'ra': float(entries[1]), 'dec': float(entries[2]),
-                'moa_id': None, 'vvv_id': None, 'gaia_id': None,
+                'moa_id': None, 'vvv_id': None, 'gaia_id': None, 'prime_id': None,
                 'type': UNCLASSIFIED_TYPE
             }
             for entries in lines
@@ -256,8 +259,44 @@ class Command(BaseCommand):
             {
                 'ogle_id': entries[0],
                 'ra': float(entries[1]), 'dec': float(entries[2]),
-                'moa_id': None, 'vvv_id': None, 'gaia_id': None,
+                'moa_id': None, 'vvv_id': None, 'gaia_id': None, 'prime_id': None,
                 'type': catalog_type
+            }
+            for entries in lines
+        ]
+
+        return self.remove_internal_duplicates(catalog_entries)
+
+    def parse_prime_catalog(self, options):
+        """
+        Method to parse the variable star catalog from the PRIME survey
+        The file has the following columns:
+            1 - Field
+            2 - Passband
+            3 - Chip
+            4 - Sequence number
+            5 - Centroid X on chip
+            6 - Centroid Y on chip
+            7 - RA
+            8 - Dec
+            9 - Galactic l
+            10 - Galactic b
+            11 - Label
+        """
+
+        if not path.isfile(options['catalog_path']):
+            raise CommandError('Cannot find input catalog ' + options['catalog_path'])
+
+        with open(options['catalog_path'], 'r') as f:
+            header, *body = f.read().splitlines()
+        lines = [line.split() for line in body if (line.strip() and '#' not in line)]
+
+        catalog_entries = [
+            {
+                'prime_id': entries[0] + '_' + entries[2],
+                'ra': float(entries[6]), 'dec': float(entries[7]),
+                'moa_id': None, 'vvv_id': None, 'gaia_id': None, 'ogle_id': None,
+                'type': entries[10]
             }
             for entries in lines
         ]

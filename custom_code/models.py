@@ -517,6 +517,7 @@ class VariableStar(models.Model):
     vvv_id = models.CharField(max_length=30, null=True, blank=True)
     gaia_id = models.CharField(max_length=30, null=True, blank=True)
     moa_id = models.CharField(max_length=30, null=True, blank=True)
+    prime_id = models.CharField(max_length=30, null=True, blank=True)
     # A star in several of the typed OGLE catalogs has all their types, joined by '/'
     type = models.CharField(max_length=100, null=True, blank=True)
 
@@ -529,6 +530,8 @@ class VariableStar(models.Model):
             return self.vvv_id
         elif self.moa_id:
             return self.moa_id
+        elif self.prime_id:
+            return self.prime_id
         else:
             return 'NoID'
 
