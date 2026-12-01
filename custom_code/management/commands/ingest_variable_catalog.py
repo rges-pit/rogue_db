@@ -331,7 +331,7 @@ class Command(BaseCommand):
         lines = [line.split() for line in body if (line.strip() and '#' not in line)]
 
         positions = [
-            SkyCoord(entries[6], entries[7], frame='icrs', unit=(u.hourangle, u.deg))
+            SkyCoord(entries[8], entries[9], frame='icrs', unit=(u.hourangle, u.deg))
             for entries in lines
         ]
 
