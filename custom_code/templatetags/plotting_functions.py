@@ -1,5 +1,6 @@
 from django import template
 from tom_dataproducts.models import PhotometryReducedDatum, ReducedDatum
+from custom_code.models import RGESAlert
 from astropy.time import Time
 from django.utils import timezone
 from plotly import offline
@@ -27,6 +28,14 @@ def photometry_mulens_model(mulens):
     """
     Renders a photometric plot for a target with a microlensing model.
     """
+
+    # Fetch the t0 from the alert for this event
+    qs = RGESAlert.objects.filter(target=mulens).order_by('timestamp')
+    if qs.count() > 0:
+        alert = qs[0]
+        alert_params = {'t0': alert.alert_t0}
+    else:
+        alert_params = {}
 
     # Plot the timeseries photometry data from all telescopes. P
     #
@@ -65,7 +74,7 @@ def photometry_mulens_model(mulens):
     # Switched off since this will plot all models for all events
     # model_datums = ReducedDatum.objects.filter(target=mulens, data_type__icontains='lc_model')
     model_datums = ReducedDatum.objects.none()
-    plot_code = plot_interactive_lightcurve(datasets, model_datums)
+    plot_code = plot_interactive_lightcurve(datasets, model_datums, alert_params=alert_params)
 
     return {
         'target': mulens,
@@ -89,6 +98,7 @@ def calc_residuals(model_lc, dataset):
 def plot_interactive_lightcurve(
         datasets, model_datums,
         height=600, width=700,
+        alert_params={},
         show_current_time=True,
         show_residuals=False,
         webgl=None
@@ -125,7 +135,7 @@ def plot_interactive_lightcurve(
             row_heights=[1.0],
         )
 
-    # Plot the main lightcurve
+    # Plot the main lightcurve, marking the t0 value from the alert if available
     for source_name, dataset in datasets.items():
         fig.add_trace(
             points_trace(
@@ -133,6 +143,29 @@ def plot_interactive_lightcurve(
                 error_y=dict(type='data', array=dataset['error'], visible=True),
             ),
             row=1, col=1,
+        )
+
+    # Shapes are left out of the legend unless showlegend is set, and they need a name to be listed.
+    # This is outside the loop above so there is one line, and one legend entry, however many datasets.
+    if len(alert_params) > 0:
+        fig.add_shape(
+            dict(
+                type="line",
+                x0=alert_params['t0'],
+                y0=0,
+                x1=alert_params['t0'],
+                y1=1,
+                xref='x',
+                yref='paper',
+                layer='below',
+                line=dict(
+                    color="Red",
+                    width=1,
+                    dash='dot',
+                ),
+                name='Alert t0',
+                showlegend=True,
+            ),
         )
 
     # Optionally, plot residuals
@@ -168,7 +201,7 @@ def plot_interactive_lightcurve(
                 yref='paper',
                 layer='below',
                 line=dict(
-                    color="Black",
+                    color="Blue",
                     width=1,
                     dash='dash',
                 )
@@ -176,7 +209,7 @@ def plot_interactive_lightcurve(
         )
     fig.update_xaxes(autorange=True)
 
-    ### Try to plot model if exist
+    ### Try to plot models if available
     if model_datums.count() > 0:
         for rd in model_datums:
             key_name = ''.join(rd.data_type.split('_')[-1])
@@ -234,6 +267,16 @@ def photometry_event(event):
 
     event_end = event.start_time + event.duration
 
+    time_offset = 2460000.0
+
+    # Fetch the t0 from the alert for this event
+    qs = RGESAlert.objects.filter(event=event).order_by('created_at')
+    if qs.count() > 0:
+        alert = qs[0]
+        alert_params = {'t0': float(alert.alert_t0) - time_offset}
+    else:
+        alert_params = {}
+
     # Filter to the event's time window in the DB query, not by fetching the
     # target's entire photometry history (which can be tens of thousands of
     # points for a single target) and checking each row's JD in Python.
@@ -245,7 +288,7 @@ def photometry_event(event):
 
     datasets = {}
     if qs:
-        jds = Time([rd.timestamp for rd in qs]).jd - 2460000.0
+        jds = Time([rd.timestamp for rd in qs]).jd - time_offset
         for rd, jd in zip(qs, jds):
             if rd.source_name == 'Roman_F146':
                 dataset = datasets.setdefault(rd.source_name, {'x': [], 'y': [], 'error': []})
@@ -259,7 +302,9 @@ def photometry_event(event):
     )
 
     plot_code = plot_interactive_lightcurve(
-        datasets, model_datums, height=400, width=500, show_current_time=False,
+        datasets, model_datums, height=400, width=500,
+        alert_params=alert_params,
+        show_current_time=False,
         show_residuals=True
     )
 

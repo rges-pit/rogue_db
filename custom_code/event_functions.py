@@ -130,6 +130,7 @@ def _fit_event_models(lcevent, process, nlinked_events=None):
     baseline_model = data_utils.store_straightline_model_parameters(
         lcevent, process, baseline_results, 'Baseline'
     )
+    data_utils.store_model_lightcurve(lcevent, baseline_results, 'baseline')
     results['frac_below_baseline'] = baseline_results['frac_below_baseline']
     results['max_excursion_below_baseline'] = baseline_results['max_excursion_below_baseline']
     results['Npoint_above_3sigma'] = baseline_results['Npoint_above_3sigma']
