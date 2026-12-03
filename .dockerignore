@@ -23,3 +23,4 @@ _static
 ingest
 Dockerfile
 docker-compose.yml
+aws

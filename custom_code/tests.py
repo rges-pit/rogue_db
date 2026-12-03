@@ -38,6 +38,7 @@ import matplotlib
 import matplotlib.figure
 import posixpath
 import tempfile
+import unittest
 from io import StringIO
 from django.core.files.base import ContentFile
 from django.core.files.storage import default_storage
@@ -4812,3 +4813,34 @@ class TestRewriteVariableTypes(TestCase):
         call_command('ingest_variable_catalog', f.name, 'OGLE_TYPED')
         star.refresh_from_db()
         self.assertEqual(star.type, 'Eclipsing binary/Long Period Variable')
+
+@unittest.skipUnless(
+    os.environ.get('ROGUEDB_TEST_S3_URL') and os.environ.get('AWS_PROFILE'),
+    'Set ROGUEDB_TEST_S3_URL (the S3 URL of a file you can read) and AWS_PROFILE to test retrieval from S3'
+)
+class TestAWSUtils(TestCase):
+    """
+    Test retrieval of a file from AWS S3, which needs live credentials. It is skipped unless both
+    environment variables are set:
+
+        AWS_PROFILE            the AWS CLI profile to use
+        ROGUEDB_TEST_S3_URL    the S3 URL of a file that the profile can read,
+                               e.g. s3://my-bucket/path/to/file.csv
+    """
+
+    def setUp(self):
+        self.test_url = os.environ['ROGUEDB_TEST_S3_URL']
+        self.tempdir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tempdir.cleanup)
+
+    def test_retrieve_from_s3(self):
+        # Retrieve the test file, into a directory that is removed afterwards
+        with self.assertLogs('custom_code.utils', level='INFO') as logs:
+            utils.retrieve_from_s3(self.test_url, self.tempdir.name)
+
+        # Check that the file has downloaded
+        new_file = os.path.join(self.tempdir.name, os.path.basename(self.test_url))
+        self.assertTrue(os.path.isfile(new_file))
+
+        # and that the command was logged
+        self.assertTrue(any('Retrieving from S3' in line for line in logs.output))

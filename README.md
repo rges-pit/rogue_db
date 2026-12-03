@@ -114,6 +114,19 @@ docker compose run --rm web python manage.py ingest_alerts /ingest --max-workers
 ```
 
 
+#### AWS credentials
+
+To retrieve files from AWS S3, RogueDB runs the AWS CLI, which is installed in the image. The containers are
+given only the credentials made for RogueDB, not your whole `~/.aws`: put them in a directory called `aws`
+beside `docker-compose.yml` (it is ignored by git and kept out of the image), as the `credentials` and
+`config` files holding just one profile, and name it in `.env`:
+
+```
+AWS_PROFILE=<profile name>
+```
+
+To use a different directory, set `ROGUEDB_AWS_DIR` in `.env`. The directory is mounted read-only.
+
 ### With a virtual environment
 
 You need Python (3.13 is what RogueDB is developed with; `pyproject.toml` allows 3.11 to 3.13) and a running

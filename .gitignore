@@ -233,3 +233,6 @@ data/*
 ingest/
 # Collected static files
 _static/
+
+# AWS credentials for RogueDB, mounted into the containers by docker-compose.yml
+aws/

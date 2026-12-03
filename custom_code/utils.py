@@ -1,7 +1,11 @@
 import numpy as np
 from django.core.files.base import ContentFile
 import io
+import logging
+import os
+import subprocess
 
+logger = logging.getLogger(__name__)
 
 def replace_image_file(file_field, filename, content):
     """
@@ -145,3 +149,38 @@ def load_array_from_file(file_field):
 
     with file_field.open('rb') as f:
         return np.load(io.BytesIO(f.read()), allow_pickle=False)
+
+
+def retrieve_from_s3(aws_path, local_path):
+    """
+    Function to retrieve a file from S3 Cloud storage, using the AWS CLI.
+
+    The output of the command is written to the log.  If it fails, its error output is logged
+    and subprocess.CalledProcessError is raised.
+
+    :param str aws_path: The S3 URL of the file, e.g. s3://bucket/path/file
+    :param str local_path: Where to put the file
+    """
+
+    cl = ['aws']
+
+    profile = os.environ.get('AWS_PROFILE')
+    if profile:
+        cl.append('--profile=' + profile)
+
+    cl += ['s3', 'cp', aws_path, local_path]
+    logger.info('Retrieving from S3: ' + ' '.join(cl))
+
+    try:
+        p = subprocess.run(cl, check=True, capture_output=True, text=True)
+    except subprocess.CalledProcessError as e:
+        logger.error(
+            'S3 retrieval of ' + aws_path + ' failed with exit code ' + str(e.returncode)
+            + '\nstdout: ' + (e.stdout or '').strip() + '\nstderr: ' + (e.stderr or '').strip()
+        )
+        raise
+
+    for line in p.stdout.splitlines():
+        logger.info('aws s3: ' + line)
+    for line in p.stderr.splitlines():
+        logger.warning('aws s3: ' + line)

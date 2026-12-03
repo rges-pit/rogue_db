@@ -8,6 +8,15 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
+# AWS CLI v2, for retrieving files from S3.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends curl unzip \
+    && curl -fsSL "https://awscli.amazonaws.com/awscli-exe-linux-$(uname -m).zip" -o /tmp/awscliv2.zip \
+    && unzip -q /tmp/awscliv2.zip -d /tmp \
+    && /tmp/aws/install \
+    && rm -rf /tmp/aws /tmp/awscliv2.zip /var/lib/apt/lists/* \
+    && apt-get purge -y --auto-remove curl unzip
+
 # The dependencies first, so that a change to the code doesn't reinstall them.
 #   git: AltaiPony is installed from a commit of its GitHub repository (see pyproject.toml)
 #   build-essential, gfortran: vbmicrolensing, george and kepler-py (needed by pyLIMA and AltaiPony)

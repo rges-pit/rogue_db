@@ -24,6 +24,9 @@ x-rogue: &rogue
     # Where alert files are put, to be ingested with:
     #   docker compose run --rm web python manage.py ingest_alerts /ingest
     - ./ingest:/ingest:ro
+    # The AWS credentials of RogueDB only (a credentials and a config file holding just the profile
+    # named by AWS_PROFILE in .env), not your own ~/.aws. See "AWS credentials" in the README.
+    - ${ROGUEDB_AWS_DIR:-./aws}:/home/rogue/.aws:ro
 
 services:
   db:
