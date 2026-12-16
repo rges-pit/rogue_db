@@ -30,10 +30,10 @@ def photometry_mulens_model(mulens):
     """
 
     # Fetch the t0 from the alert for this event
-    qs = RGESAlert.objects.filter(target=mulens).order_by('timestamp')
-    if qs.count() > 0:
-        alert = qs[0]
-        alert_params = {'t0': alert.alert_t0}
+    alert = RGESAlert.objects.filter(target=mulens, alert_t0__isnull=False).order_by('created_at').first()
+    if alert:
+        # The plot's time axis is HJD-2460000, as the photometry below is
+        alert_params = {'t0': float(alert.alert_t0) - JD_OFFSET}
     else:
         alert_params = {}
 

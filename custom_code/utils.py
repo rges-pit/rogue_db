@@ -1,9 +1,12 @@
 import numpy as np
 from django.core.files.base import ContentFile
+from django.utils.text import get_valid_filename
 import io
 import logging
 import os
 import subprocess
+from astropy.table import Table
+from urllib.parse import urlparse
 
 logger = logging.getLogger(__name__)
 
@@ -150,6 +153,12 @@ def load_array_from_file(file_field):
     with file_field.open('rb') as f:
         return np.load(io.BytesIO(f.read()), allow_pickle=False)
 
+def s3_local_path(s3_url, directory):
+    """The path in directory for the file at an S3 URL, named for the file"""
+
+    name = get_valid_filename(os.path.basename(urlparse(s3_url).path))
+
+    return os.path.join(directory, name)
 
 def retrieve_from_s3(aws_path, local_path):
     """
@@ -184,3 +193,12 @@ def retrieve_from_s3(aws_path, local_path):
         logger.info('aws s3: ' + line)
     for line in p.stderr.splitlines():
         logger.warning('aws s3: ' + line)
+
+def parse_cb2rges_lightcurve(file_path):
+    """
+    Read function for a lightcurve stored in cb2rges FITS format, based on the format
+    defined here:
+    https://github.com/rges-pit/lightcurve_format_definition
+    """
+
+    return Table.read(file_path)

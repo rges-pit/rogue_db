@@ -5,7 +5,7 @@ from django.http import QueryDict
 from django.test import RequestFactory, TestCase, TransactionTestCase, override_settings
 from django.test.utils import CaptureQueriesContext
 from django.urls import NoReverseMatch, reverse
-from custom_code.serializers import MSOSAlertSerializer
+from custom_code.serializers import MSOSAlertSerializer, pyAethraAlertSerializer
 from custom_code import tasks, source_functions, solar_system, event_functions, parameter_docs
 from custom_code.templatetags.parameter_info import param_info
 import requests
@@ -3060,7 +3060,7 @@ class AlertPacketMixin:
         }
 
 
-class TestIngestAlert(AlertPacketMixin, TestCase):
+class TestIngestMSOSAlert(AlertPacketMixin, TestCase):
     """Ingesting the same alert packet again must not record it again"""
 
     def ingest(self, data):
@@ -3095,6 +3095,44 @@ class TestIngestAlert(AlertPacketMixin, TestCase):
         self.assertEqual(RGESAlert.objects.count(), 2)
         self.assertEqual(Event.objects.count(), 2)
 
+class TestpyAethraAlertSerializer(TestCase):
+    """
+    Tests for the ingest of alerts from pyAethra
+    """
+
+    def setUp(self):
+        self.validated_data = {
+              "alert_datetime": "2026-11-27 10:26:55",
+              "objname": "RMDC26_001846",
+              "lightcurve_file": None,
+              "RA": 267.7418046992559,
+              "Dec": -28.325310793098044,
+              "classification": "Microlensing",
+              "FFP_candidate": "false",
+              "alert_notes": "",
+              "alert_origin": "pyAethra",
+              "t0": 2462756.0759075796,
+              "tE": 31.288567882003555,
+              "u0": 0.41812426328342045,
+              "rho": "null",
+              "chi2_red_fspl": 1.8297335982776108,
+              "delta_chi2_flat": 1276346.3689350677,
+              "n_points": 7701,
+              "peak_mag": 19.60755812884332,
+              "baseline_mag": 19.77745444782463,
+              "source_mag": 21.649127976765183,
+              "blend_mag": 20.164745599643933,
+              "period": 0.03253909610712984,
+              "period_amplitude": 0.0012335262451550126,
+              "flare_model": "davenport",
+              "flare_delta_bic": -782060.7908125556,
+              "flare_score": 0
+            }
+
+    def test_alert_ingest(self):
+        serial = pyAethraAlertSerializer(data=self.validated_data)
+        serial.is_valid(raise_exception=True)
+        serial.save()
 
 class TestSettingsEnvironment(TestCase):
     """A blank line in a .env file sets the variable to nothing, which is to mean its default"""

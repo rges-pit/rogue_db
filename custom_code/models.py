@@ -192,7 +192,7 @@ class RGESAlert(models.Model):
         msos = 'MSOS', 'MSOS'
         unknown = 'unknown', 'Unknown'
 
-    alert_id = models.IntegerField(default=0, null=True, blank=True)
+    alert_id = models.CharField(max_length=100, default='0', null=True, blank=True)
     roman_id = models.CharField(max_length=100, verbose_name='Roman ID')
     target = models.ForeignKey(
         RogueTarget,
