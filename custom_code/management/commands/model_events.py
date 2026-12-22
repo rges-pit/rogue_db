@@ -4,8 +4,7 @@ from concurrent.futures import ProcessPoolExecutor, as_completed
 import django
 from django.core.management.base import BaseCommand
 from django.db import connections
-from django.db.models import Q
-from astropy.time import Time
+from django.db.models import Exists, OuterRef, Q
 from custom_code import event_functions
 
 logger = logging.getLogger(__name__)
@@ -32,9 +31,9 @@ def _init_worker(linked_events=None):
     LINKED_EVENTS.update(linked_events or {})
 
 
-def fit_target(target_pk):
+def fit_event(event_pk):
     """
-    Fit a single target's photometry with a microlensing model and store the
+    Run a full suite of models for a single event's photometry and store the
     results. Runs in a worker process.
 
     Imports of Django models are deferred to inside this function (and
@@ -42,30 +41,28 @@ def fit_target(target_pk):
     function in a freshly spawned worker doesn't trigger those imports before
     _init_worker's django.setup() call has run.
 
-    :param target_pk: primary key of the Target to fit.
-    :returns: (target_pk, target_name_or_None, success, error_message_or_None)
+    :param event_pk: primary key of the Target to fit.
+    :returns: (event_pk, target_name_or_None, success, error_message_or_None)
     """
-    from tom_targets.models import Target
     from custom_code.models import Event
 
     try:
-        target = Target.objects.get(pk=target_pk)
-        events = Event.objects.filter(target=target).order_by('-start_time')
-    except Target.DoesNotExist:
-        return target_pk, None, False, 'Target no longer exists'
+        qs = Event.objects.filter(pk=event_pk)
+    except Event.DoesNotExist:
+        return event_pk, None, False, 'Unknown event'
 
-    if events.count() > 0:
-        for e in events:
+    if qs.count() > 0:
+        for e in qs:
             try:
                 event_functions.run_event_modeling(e, LINKED_EVENTS.get(e.pk))
 
-                return target_pk, target.name, True, None
+                return event_pk, e.event_id, True, None
 
             except Exception as e:
-                logger.exception('Fit failed for event ' + target.name)
-                return target_pk, target.name, False, str(e)
+                logger.exception('Fit failed for event ' + e.event_id + ', ' + e.target.name)
+                return event_pk, e.event_id, False, str(e)
 
-    return target_pk, target.name, False, 'No events found for this target'
+    return event_pk, None, False, 'No events found for this target'
 
 
 class Command(BaseCommand):
@@ -73,14 +70,19 @@ class Command(BaseCommand):
 
     def add_arguments(self, parser):
         parser.add_argument(
+            '--all-events', action='store_true',
+            help='Model all events'
+        )
+        parser.add_argument(
             '--max-workers', type=int, default=5,
             help='Number of fitting processes to run in parallel (default: 5)'
         )
 
     def handle(self, *args, **options):
-        from tom_targets.models import Target
-        from custom_code.models import Event
+        from custom_code.models import Event, ModelingProcess
         from custom_code import diagnostics
+        from django.utils import timezone
+        from datetime import timedelta
 
         max_workers = options['max_workers']
 
@@ -89,22 +91,35 @@ class Command(BaseCommand):
         events_list = Event.objects.all()
         linked_events = diagnostics.link_events(events_list, plot=False)
 
-        # Retrieve a list of Targets classified as microlensing candidates with t0 within the last
-        # week.  Each Target has a last_fit parameter which has a default (i.e. unmodeled) value of
-        # 2446756.50000.  In addition to unmodeled Targets, we also want to include those whose
-        # prior models indicate that 1.5d < current_time - t0 < 2.5d and 6.5d < current_time - t0 < 7.5d
-        current_jd = Time.now().jd
-        qs = Target.objects.filter(
-            Q(last_fit=2446756.50000)
-            | Q(t0__gte=current_jd - 2.5, t0__lte=current_jd - 1.5)
-            | Q(t0__gte=current_jd - 7.5, t0__lte=current_jd - 6.5)
-        )
+        # Events that have been modeled successfully are modeled again 2 days and 7 days after they
+        # were created (each window is a day wide, so this is meant to be run once a day).  Events
+        # that haven't are attempted on every run, but only until 7 days after they were created.
+        current_time = timezone.now()
+        if options['all_events']:
+            qs = Event.objects.all()
+        else:
+            modeled = Exists(ModelingProcess.objects.filter(
+                event=OuterRef('pk'), status=ModelingProcess.ProcessStatus.complete
+            ))
+            rerun_due = (
+                Q(created_at__range=(
+                    current_time - timedelta(days=2.5), current_time - timedelta(days=1.5))
+                ) | Q(
+                    created_at__range=(current_time - timedelta(days=7.5),
+                                       current_time - timedelta(days=6.5))
+                )
+            )
+            qs = Event.objects.filter(
+                Q(modeled, rerun_due)
+                | Q(~modeled, created_at__gte=current_time - timedelta(days=7))
+            )
 
-        target_pks = list(qs.values_list('pk', flat=True))
-        logger.info('Fitting ' + str(len(target_pks)) + ' targets with up to ' + str(max_workers) + ' parallel workers')
+        event_pks = list(qs.values_list('pk', flat=True))
 
-        if not target_pks:
-            logger.info('No targets need fitting')
+        logger.info('Fitting ' + str(len(event_pks)) + ' events with up to ' + str(max_workers) + ' parallel workers')
+
+        if not event_pks:
+            logger.info('No events need fitting')
             return
 
         # Release this process's DB connection before spawning workers;
@@ -117,15 +132,15 @@ class Command(BaseCommand):
         with ProcessPoolExecutor(
             max_workers=max_workers, initializer=_init_worker, initargs=(linked_events,)
         ) as executor:
-            futures = {executor.submit(fit_target, pk): pk for pk in target_pks}
+            futures = {executor.submit(fit_event, pk): pk for pk in event_pks}
 
             for future in as_completed(futures):
                 pk = futures[future]
                 try:
                     _, name, success, error = future.result()
-                except Exception as e:
-                    logger.exception('Worker process crashed while fitting target pk= ' + str(pk))
-                    failed.append((pk, str(e)))
+                except Exception as err:
+                    logger.exception('Worker process crashed while fitting event pk= ' + str(pk))
+                    failed.append((pk, str(err)))
                     continue
 
                 if success:
