@@ -330,6 +330,11 @@ GENERAL_SEARCH_FUNCTIONS = {}
 # This list can be used to add custom target parameters to the output from the target selection tool
 SELECTION_EXTRA_FIELDS = []
 
+# EncRoman configuration
+ENCROMAN_MODEL_PATH = os.environ.get(
+    'ENCROMAN_MODEL_PATH', os.path.join(BASE_DIR, 'models', 'EncRoman_bundle.pt')
+)
+
 # Authentication strategy can either be LOCKED (required login for all views, bypassed with OPEN_URLS)
 # or READ_ONLY (read only access to views)
 AUTH_STRATEGY = 'READ_ONLY'

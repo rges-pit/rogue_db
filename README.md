@@ -127,9 +127,27 @@ AWS_PROFILE=<profile name>
 
 To use a different directory, set `ROGUEDB_AWS_DIR` in `.env`. The directory is mounted read-only.
 
+#### The autoencoder
+
+RogueDB's autoencoder is EncRoman, whose model file, `EncRoman_bundle.pt`, is too large to keep in git. It
+goes in `models/`, which git ignores. Docker copies that directory into the image, so it must hold the file
+itself: a link to a file elsewhere would be broken inside the container.
+
+The file holds pickled scikit-learn, UMAP, pynndescent and numba objects, including Python 3.12 bytecode, so
+it only loads with Python 3.12 and the versions pinned in `pyproject.toml`. Don't change those without
+checking them against the model, or getting a new model file made with the new versions. torch 2.8.0 has no
+build for Intel Macs; use Docker there.
+
+`requirements.txt` is made from `poetry.lock`. After changing the dependencies, remake it with (this needs
+[poetry-plugin-export](https://github.com/python-poetry/poetry-plugin-export)):
+
+```bash
+poetry lock && poetry export --without-hashes -f requirements.txt -o requirements.txt
+```
+
 ### With a virtual environment
 
-You need Python (3.13 is what RogueDB is developed with; `pyproject.toml` allows 3.11 to 3.13) and a running
+You need Python 3.12 (no other version: see [The autoencoder](#the-autoencoder)) and a running
 PostgreSQL server (the Docker setup uses version 16), with a role that can create databases (the tests create their own).
 
 1. Create the database:
@@ -144,7 +162,7 @@ PostgreSQL server (the Docker setup uses version 16), with a role that can creat
    are in `poetry.lock` and, for `pip`, in `requirements.txt`. Either:
 
    ```bash
-   python3 -m venv venv && source venv/bin/activate
+   python3.12 -m venv venv && source venv/bin/activate
    pip install -r requirements.txt
    ```
 

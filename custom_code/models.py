@@ -32,6 +32,10 @@ class SourceDiagnostics(models.Model):
     nearest_variable_type = models.CharField(max_length=100, default='', null=True, blank=True)
     max_peak_periodogram = models.FloatField(null=True, blank=True)
     period = models.FloatField(null=True, blank=True)
+    p_includes_ffp = models.FloatField(null=True, blank=True)
+    p_includes_flares = models.FloatField(null=True, blank=True)
+    p_ffp_versus_flare = models.FloatField(null=True, blank=True)
+    nothing_found = models.BooleanField(null=True, blank=True, default=True)
 
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

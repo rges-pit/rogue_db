@@ -1,9 +1,14 @@
+import os
 import numpy as np
+from functools import lru_cache
+from django.conf import settings
 from scipy.cluster.hierarchy import single, fcluster
 from scipy.spatial.distance import pdist
 from custom_code.models import Event, EventDiagnostics, ModelingProcess
+from custom_code import utils
 import matplotlib.pyplot as plt
 import logging
+import pandas as pd
 
 logger = logging.getLogger(__name__)
 
@@ -200,5 +205,53 @@ def calc_baseline_magnitude(lightcurve, passband, diagnostics):
     diagnostics['baseline_magnitude'] = median_mag
     diagnostics['baseline_mag_error'] = (lightcurve[:,1] - median_mag).std()
     diagnostics['baseline_mag_passband'] = passband
+
+    return diagnostics
+
+@lru_cache(maxsize=1)
+def get_encroman_pipeline():
+    """The EncRoman pipeline, loaded the first time it's needed in each process"""
+    from custom_code.encroman_pipeline import EventPipeline, model_input, prior_shift, to_slot_grid
+
+    return EventPipeline.load(settings.ENCROMAN_MODEL_PATH, device='cpu')
+
+def encroman_inference(lightcurve, diagnostics):
+    """
+    Function to infer the probability of a flare vs an FFP based on lightcurve features
+    using the EncRoman autoencoder.
+    """
+    from custom_code.encroman_pipeline import model_input, prior_shift, to_slot_grid
+
+    # Fraction of FFPs among light curves holding an FFP or flares; 0.5 = as calibrated
+    PRIOR_FFP = 0.5
+
+    # Load model
+    pipe = get_encroman_pipeline()
+
+    # Construct lightcurve list in flux units
+    flux, flux_err = utils.mag_to_flux(lightcurve[:,1], lightcurve[:,2])
+    lcs = [dict(t=lightcurve[:,0],
+                flux=flux,
+                err=flux_err)]
+
+    truth = pd.DataFrame(dict(lc_id=[0]))
+
+    xs = [model_input(*to_slot_grid(l["t"], l["flux"], l["err"])) for l in lcs]
+
+    # Compute model predictions
+    lc_table, events = pipe.predict_tables(xs, ids=truth.lc_id)
+    res = truth.merge(lc_table, on="lc_id")
+
+    # Model computes probabilities based on an equal prior, so now
+    # adjust to the set prior
+    res['p_includes_ffp_at_prior'] = prior_shift(res.p_includes_ffp, PRIOR_FFP)
+    res['p_includes_flares_at_prior'] = prior_shift(res.p_includes_flares, 1 - PRIOR_FFP)
+    res['p_ffp_vs_flare_at_prior'] = prior_shift(res.p_ffp_vs_flare, PRIOR_FFP)
+
+    # Store results for this lightcurve
+    diagnostics['p_includes_ffp'] = res['p_includes_ffp_at_prior'][0]
+    diagnostics['p_includes_flares'] = res['p_includes_flares_at_prior'][0]
+    diagnostics['p_ffp_versus_flare'] = res['p_ffp_vs_flare_at_prior'][0]
+    diagnostics['nothing_found'] = res['nothing_found'][0]
 
     return diagnostics

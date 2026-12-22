@@ -1,6 +1,7 @@
 # RogueDB, for trying it out and for development. It runs Django's development server (DEBUG is on in
 # settings.py), so it isn't a production deployment.
-FROM python:3.13-slim
+# Python 3.12, which the autoencoder's model file needs (see pyproject.toml)
+FROM python:3.12-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \

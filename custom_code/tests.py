@@ -1,5 +1,6 @@
 from django.contrib.auth.models import User
 from django.db import IntegrityError, connection, transaction
+from django.conf import settings
 from django.forms import Select
 from django.http import QueryDict
 from django.test import RequestFactory, TestCase, TransactionTestCase, override_settings
@@ -3371,6 +3372,21 @@ class TestSourceDiagnostics(TestCase):
         self.assertEqual(entry.baseline_mag_passband, '')
         self.assertEqual(SourceDiagnostics.objects.filter(target=target).count(), 1)
 
+    @unittest.skipUnless(os.path.isfile(settings.ENCROMAN_MODEL_PATH), 'No EncRoman model file')
+    def test_encroman_diagnostics(self):
+        entry = source_functions.run_source_diagnostics(self.target)
+
+        self.assertTrue(
+            0.0 <= entry.p_includes_ffp <= 1.0,
+            f'p_includes_ffp out of range: {entry.p_includes_ffp}'
+        )
+        self.assertTrue(
+            0.0 <= entry.p_includes_flares <= 1.0,
+            f'p_includes_flares out of range: {entry.p_includes_flares}'
+        )
+        self.assertTrue(
+            0.0 <= entry.p_ffp_versus_flare <= 1.0,
+            f'p_ffp_versus_flare out of range: {entry.p_ffp_versus_flare}')
 
 class TestBaselineMagnitude(TestCase):
 

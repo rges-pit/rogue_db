@@ -5,7 +5,8 @@ description = "Rogue Planet Database"
 readme = "README.md"
 license = "GPL-3.0-only"
 authors = [{ name = "Rachel Street", email = "rstreet@lco.global" }]
-requires-python = ">=3.11,<3.14"
+# 3.12 only: the autoencoder's model file holds Python 3.12 bytecode (see "The autoencoder" below)
+requires-python = ">=3.12,<3.13"
 
 # What RogueDB itself needs. The TOM Toolkit brings the whole Django stack (Django, allauth with MFA,
 # django-filter, django-tables2, django-tasks, crispy-forms, guardian, DRF, plotly, astropy, numpy...),
@@ -33,11 +34,31 @@ dependencies = [
     # Minimum versions for security fixes
     "cryptography>=48.0.1",
     "markdown>=3.8.1",
+    # The autoencoder (EncRoman). Its model file holds pickled scikit-learn, UMAP, pynndescent and numba
+    # objects, which only load, and give the same numbers, with the versions they were made with. Change
+    # these, or the Python version, only with a model file that has been checked against them.
+    "scikit-learn==1.7.0",
+    "torch==2.8.0",
+    "umap-learn==0.5.12",
+    "pynndescent==0.6.0",
+    "numba==0.65.0",
 ]
 
 [tool.poetry]
 # RogueDB is a Django project, run from a checkout rather than installed as a package
 package-mode = false
+
+# On Linux (Docker, and deployment) torch is the CPU build: PyPI's brings several GB of GPU libraries
+[tool.poetry.dependencies]
+torch = [
+    { source = "pytorch-cpu", markers = "sys_platform == 'linux'" },
+    { source = "pypi", markers = "sys_platform != 'linux'" },
+]
+
+[[tool.poetry.source]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+priority = "explicit"
 
 # aiosmtpd: a local mail server for trying out registration and password-reset emails
 [tool.poetry.group.dev.dependencies]

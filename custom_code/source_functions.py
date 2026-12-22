@@ -1,6 +1,8 @@
+import os
+from django.conf import settings
 from custom_code.models import SourceDiagnostics
 from .variable_stars import find_nearest_rges_variable_catalog, calc_periodogram
-from .diagnostics import calc_baseline_magnitude
+from .diagnostics import calc_baseline_magnitude, encroman_inference
 from custom_code import data_utils
 import logging
 
@@ -20,7 +22,11 @@ def run_source_diagnostics(target):
         'angular_separation_variable': 0.0,
         'nearest_variable_type': '',
         'max_peak_periodogram': 0.0,
-        'period': 0.0
+        'period': 0.0,
+        'p_includes_ffp': 0.0,
+        'p_includes_flares': 0.0,
+        'p_ffp_versus_flare': 0.0,
+        'nothing_found': True
     }
 
     default_passband = 'Roman_F146'
@@ -30,6 +36,9 @@ def run_source_diagnostics(target):
     diagnostics = find_nearest_rges_variable_catalog(target, diagnostics)
     diagnostics = calc_periodogram(target, lightcurve, diagnostics)
     diagnostics = calc_baseline_magnitude(lightcurve, default_passband, diagnostics)
+
+    if os.path.isfile(settings.ENCROMAN_MODEL_PATH):
+        diagnostics = encroman_inference(lightcurve, diagnostics)
 
     entry = SourceDiagnostics.objects.create(target=target, **diagnostics)
     logger.info('Computed source diagnostics for ' + target.name)
