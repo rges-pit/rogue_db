@@ -234,5 +234,8 @@ ingest/
 # Collected static files
 _static/
 
+# Autoencoder models
+models/*
+
 # AWS credentials for RogueDB, mounted into the containers by docker-compose.yml
 aws/
