@@ -5,7 +5,7 @@ from django.conf import settings
 from scipy.cluster.hierarchy import single, fcluster
 from scipy.spatial.distance import pdist
 from custom_code.models import Event, EventDiagnostics, ModelingProcess
-from custom_code import utils
+from custom_code import utils, data_utils
 import matplotlib.pyplot as plt
 import logging
 import pandas as pd
@@ -218,10 +218,10 @@ def get_encroman_pipeline():
 
     return EventPipeline.load(settings.ENCROMAN_MODEL_PATH, device='cpu')
 
-def encroman_inference(lightcurve, passband, diagnostics):
+def encroman_inference(source, lightcurve, passband, diagnostics):
     """
     Function to infer the probability of a flare vs an FFP based on lightcurve features
-    using the EncRoman autoencoder.
+    using the EncRoman autoencoder.  Based on a notebook by Phil van Lane.
     """
     from custom_code.encroman_pipeline import model_input, prior_shift, to_slot_grid
 
@@ -264,6 +264,9 @@ def encroman_inference(lightcurve, passband, diagnostics):
     diagnostics['p_includes_flares'] = res['p_includes_flares_at_prior'][0]
     diagnostics['p_ffp_versus_flare'] = res['p_ffp_vs_flare_at_prior'][0]
     diagnostics['nothing_found'] = res['nothing_found'][0]
+
+    # Plot the UMAP
+    data_utils.plot_encroman_umap(source, pipe, res, PRIOR_FFP, background=False)
 
     logger.info('Completed EncRoman inference')
 

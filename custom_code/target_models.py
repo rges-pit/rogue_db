@@ -12,6 +12,7 @@ class RogueTarget(BaseTarget):
     mag_now = models.FloatField(default=0)
     mag_now_passband = models.CharField(max_length=10, default='', null=True, blank=True)
     periodogram = models.ImageField(upload_to='periodograms/%Y/%m/%d/', null=True, blank=True)
+    encroman_umap = models.ImageField(upload_to='encroman_umap/%Y/%m/%d/', null=True, blank=True)
 
     class Meta:
         verbose_name = "target"

@@ -38,7 +38,7 @@ def run_source_diagnostics(target):
     diagnostics = calc_baseline_magnitude(lightcurve, default_passband, diagnostics)
 
     if os.path.isfile(settings.ENCROMAN_MODEL_PATH):
-        diagnostics = encroman_inference(lightcurve, default_passband, diagnostics)
+        diagnostics = encroman_inference(target, lightcurve, default_passband, diagnostics)
     else:
         diagnostics['p_includes_ffp'] = None
         diagnostics['p_includes_flares'] = None

@@ -15,6 +15,7 @@ IMAGE_FIELDS = (
     ('corner plot', EventModel._meta.get_field('corner_plot'), '_corner_plot'),
     ('mcmc chains', EventModel._meta.get_field('mcmc_chains'), '_mcmc_chains'),
     ('periodogram', RogueTarget._meta.get_field('periodogram'), '_periodogram'),
+    ('umap', RogueTarget._meta.get_field('encroman_umap'), '_encroman_umap'),
 )
 
 
@@ -86,6 +87,7 @@ class Command(BaseCommand):
             'corner plot': {model.corner_plot.name for model in eventmodels if model.corner_plot},
             'mcmc chains': {model.mcmc_chains.name for model in eventmodels if model.mcmc_chains},
             'periodogram': {t.periodogram.name} if getattr(t, 'periodogram', None) else set(),
+            'umap': {t.encroman_umap.name} if getattr(t, 'encroman_umap', None) else set(),
         }
         files = {}
         for label, field, ending in IMAGE_FIELDS:
