@@ -47,6 +47,9 @@
         <a class="nav-link" id="periodogram-tab" href="#periodogram" role="tab" data-bs-toggle="tab">Periodogram</a>
       </li>
       <li class="nav-item">
+        <a class="nav-link" id="umap-tab" href="#umap" role="tab" data-bs-toggle="tab">EncRoman UMAP</a>
+      </li>
+      <li class="nav-item">
         <a class="nav-link" id="imaging-tab" href="#imaging" role="tab" data-bs-toggle="tab">Imaging</a>
       </li>
       <li class="nav-item">
@@ -86,6 +89,18 @@
           <div class="tab-pane">
             <div class="event-params-label">Periodogram</div>
             <img src="{{ object.periodogram.url }}" alt="Source periodogram" class="periodogram-plot">
+          </div>
+        {% else %}
+          <p class="text-muted my-4">
+            No periodogram available.
+          </p>
+        {% endif %}
+        </div>
+      <div class="tab-pane" id="umap">
+        {% if object.encroman_umap %}
+          <div class="tab-pane">
+            <div class="event-params-label">EncRoman UMAP</div>
+            <img src="{{ object.encroman_umap.url }}" alt="Source EncRoman UMAP" class="periodogram-plot">
           </div>
         {% else %}
           <p class="text-muted my-4">
