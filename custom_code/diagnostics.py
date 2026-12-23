@@ -199,6 +199,9 @@ def calc_baseline_magnitude(lightcurve, passband, diagnostics):
 
     if lightcurve is None or len(lightcurve) == 0:
         logger.info('Skipping baseline magnitude: no ' + passband + ' datapoints available')
+        diagnostics['baseline_magnitude'] = None
+        diagnostics['baseline_mag_error'] = None
+        diagnostics['baseline_mag_passband'] = None
         return diagnostics
 
     median_mag = np.median(lightcurve[:,1])
@@ -215,12 +218,20 @@ def get_encroman_pipeline():
 
     return EventPipeline.load(settings.ENCROMAN_MODEL_PATH, device='cpu')
 
-def encroman_inference(lightcurve, diagnostics):
+def encroman_inference(lightcurve, passband, diagnostics):
     """
     Function to infer the probability of a flare vs an FFP based on lightcurve features
     using the EncRoman autoencoder.
     """
     from custom_code.encroman_pipeline import model_input, prior_shift, to_slot_grid
+
+    if lightcurve is None or len(lightcurve) == 0:
+        logger.info('Skipping baseline magnitude: no ' + passband + ' datapoints available')
+        diagnostics['p_includes_ffp'] = None
+        diagnostics['p_includes_flares'] = None
+        diagnostics['p_ffp_versus_flare'] = None
+        diagnostics['nothing_found'] = True
+        return diagnostics
 
     # Fraction of FFPs among light curves holding an FFP or flares; 0.5 = as calibrated
     PRIOR_FFP = 0.5
@@ -253,5 +264,7 @@ def encroman_inference(lightcurve, diagnostics):
     diagnostics['p_includes_flares'] = res['p_includes_flares_at_prior'][0]
     diagnostics['p_ffp_versus_flare'] = res['p_ffp_vs_flare_at_prior'][0]
     diagnostics['nothing_found'] = res['nothing_found'][0]
+
+    logger.info('Completed EncRoman inference')
 
     return diagnostics

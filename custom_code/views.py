@@ -150,6 +150,8 @@ class EventDetailView(LoginRequiredMixin,DetailView):
         # The diagnostics of the latest completed modeling of the event (none, if it hasn't been)
         diagnostics = latest_event_diagnostics().filter(process__event=self.object).select_related('process').first()
         context['diagnostics'] = diagnostics
+        context['source_diagnostics'] = latest_diagnostics_by_target(
+                                        [self.object.target_id]).get(self.object.target_id)
         context['modeling_process'] = diagnostics.process if diagnostics else None
         context.update(running_ingests_context())
 

@@ -320,6 +320,10 @@ CUTFILE_SOURCE_PARAMS = (
     _text('nearest_variable_type', 'Nearest variable type'),
     _number('max_peak_periodogram', 'Max peak periodogram'),
     _number('period', 'Period [d]'),
+    _number('p_includes_ffp', 'P(inc FFP)'),
+    _number('p_includes_flares', 'P(inc flares)'),
+    _number('p_ffp_versus_flare', 'P(FFP vs flare)'),
+    _text('nothing_found', 'EncRoman nothing found'),
 )
 
 # The source parameters held in the SourceDiagnostics table rather than on the target.
@@ -504,6 +508,10 @@ _EVENT_PARAM_LABELS = {
     'angular_separation_moving_object': 'Moving object separation [arcsec]',
     'frac_below_baseline': 'Frac below baseline',
     'max_excursion_below_baseline': 'Max excursion below baseline',
+    'p_includes_ffp': 'P(inc FFP)',
+    'p_includes_flares': 'P(inc flares)',
+    'p_ffp_versus_flare': 'P(FFP vs flare)',
+    'nothing_found': 'EncRoman nothing found'
 }
 
 
