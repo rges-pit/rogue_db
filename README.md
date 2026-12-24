@@ -40,6 +40,15 @@ Regardless of which method you choose, you need to set some of these parameters 
 The optional parameters are only required if you want to activate user registration with email approval. 
 Full documentation on that process is [here](https://tom-toolkit.readthedocs.io/en/stable/common/email_configuration.html).  
 
+### EncRoman
+
+RogueDB uses the ``EncRoman`` autoencoder software to help to distinguish between FFP microlensing candidates 
+and flare-like lightcurves.  This software requires the pre-trained model in order to run, but as the corresponding 
+file is large it is not distributed via Github.  It should be accessed by contacting the authors, and installed 
+by creating a ``models/`` sub-directory in RogueDB's top-level directory.  
+
+EncRoman is called every time a new source is ingested to calculate the probabilities of an FFP or one or 
+more flares occurring in the lightcurve.  
 
 ### With Docker
 

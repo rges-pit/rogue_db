@@ -98,25 +98,25 @@ EVENT_PARAMETERS = {
     'delta_chi2_PSPL': (
         'Δχ² PSPL',
         'Difference in χ² between the PSPL microlensing model and a straight-line fit to the event: '
-        'χ²(PSPL) − χ²(line). Negative means the microlensing model fits better; a large negative value '
+        'χ²(line) − χ²(PSPL). Positive means the microlensing model fits better; a large positive value '
         'is strong evidence that the event is more than noise on a constant source.',
     ),
     'delta_BIC_PSPL': (
         'ΔBIC PSPL',
         'Difference in the Bayesian Information Criterion between the PSPL model and the straight line: '
-        'BIC(PSPL) − BIC(line). BIC is χ² plus a penalty for each fitted parameter (k ln n, for k '
-        'parameters and n points), so a negative value means PSPL is preferred even after that penalty. '
+        'BIC(line) − BIC(PSPL). BIC is χ² plus a penalty for each fitted parameter (k ln n, for k '
+        'parameters and n points), so a positive value means PSPL is preferred even after that penalty. '
         'A difference beyond about 10 is conventionally taken as strong evidence.',
     ),
     'delta_chi2_FSPL': (
         'Δχ² FSPL',
         'Difference in χ² between the FSPL microlensing model and a straight-line fit to the event: '
-        'χ²(FSPL) − χ²(line). Negative means the finite-source model fits better.',
+        'χ²(line) − χ²(FSPL). Positive means the finite-source model fits better.',
     ),
     'delta_BIC_FSPL': (
         'ΔBIC FSPL',
         'Difference in the Bayesian Information Criterion between the FSPL model and the straight line: '
-        'BIC(FSPL) − BIC(line). Negative means FSPL is preferred even after the penalty for its extra '
+        'BIC(line) − BIC(FSPL). Positive means FSPL is preferred even after the penalty for its extra '
         'parameter.',
     ),
     'bestflare_model_type': (
@@ -145,6 +145,27 @@ EVENT_PARAMETERS = {
         'ΔBIC FSPL best flare',
         'Difference in BIC between the FSPL model and the better of the two flare models: '
         'BIC(FSPL) − BIC(flare). Negative means microlensing is preferred, positive that the flare is.',
+    ),
+    'p_includes_ffp': (
+        'P(inc FFP)',
+        'Probability, from the EncRoman autoencoder, that the source’s whole F146 lightcurve includes a '
+        'free-floating planet microlensing event. Assumes equal prior odds. Blank '
+        'if there is no result.',
+    ),
+    'p_includes_flares': (
+        'P(inc flares)',
+        'Probability, from the EncRoman autoencoder, that the source’s whole F146 lightcurve '
+        'includes at least one stellar flare. Assumes equal prior odds. Blank if there is no result.',
+    ),
+    'p_ffp_versus_flare': (
+        'P(FFP vs flare)',
+        'Probability, from the EncRoman autoencoder, that the lightcurve holds a free-floating planet '
+        'rather than flares. Only meaningful if it holds one or the other. Blank if there is no result.',
+    ),
+    'nothing_found': (
+        'EncRoman nothing found',
+        'True if EncRoman found no feature of the lightcurve that is more likely than not to be an FFP or '
+        'a flare, so that P(FFP vs flare) rests on a lack of evidence. Blank if there is no result.',
     ),
 }
 

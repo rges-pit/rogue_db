@@ -26,7 +26,11 @@ def fetch_latest_source_diagnostics(target):
             'nearest_variable_type': sdiagnostics.nearest_variable_type,
             'variable_separation_arcsec': variable_separation_arcsec,
             'max_peak_periodogram': sdiagnostics.max_peak_periodogram,
-            'period': sdiagnostics.period
+            'period': sdiagnostics.period,
+            'p_includes_ffp': sdiagnostics.p_includes_ffp,
+            'p_includes_flares': sdiagnostics.p_includes_flares,
+            'p_ffp_versus_flare': sdiagnostics.p_ffp_versus_flare,
+            'nothing_found': sdiagnostics.nothing_found
         }
     else:
         return {
@@ -41,7 +45,11 @@ def fetch_latest_source_diagnostics(target):
             'nearest_variable_type': '',
             'variable_separation_arcsec': 0.0,
             'max_peak_periodogram': None,
-            'period': None
+            'period': None,
+            'p_includes_ffp': None,
+            'p_includes_flares': None,
+            'p_ffp_versus_flare': None,
+            'nothing_found': None
         }
 @register.inclusion_tag('custom_code/partials/source_banner.html')
 def source_banner_data(target):

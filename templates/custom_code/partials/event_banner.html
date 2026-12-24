@@ -1,7 +1,7 @@
-{% load static tom_common_extras targets_extras %}
+{% load static tom_common_extras targets_extras parameter_info %}
 <div class="row source-banner">
   <div class="col-sm-3">
-      <h4 style="color: var(--rges-purple-light)">{{ event.event_id }}</h4>
+      <h4 class="text-break" style="color: var(--rges-purple-light)">{{ event.event_id }}</h4>
   </div>
   <div class="col-sm-3">
       <h6>Source: <a href="{% url 'targets:detail' pk=target.id %}">{{ target.name }}</a><br/></h6>
@@ -13,6 +13,10 @@
   </div>
     <div class="col-sm-3">
     <h5>{{ classification }}</h5>
+      P(inc FFP){% param_info 'p_includes_ffp' %}: {{p_includes_ffp|floatformat:3}}<br/>
+      P(inc flares){% param_info 'p_includes_flares' %}: {{p_includes_flares|floatformat:3}}<br/>
+      P(FFP vs flare){% param_info 'p_ffp_versus_flare' %}: {{p_ffp_versus_flare|floatformat:3}}<br/>
+      Nothing found{% param_info 'nothing_found' %}: {{nothing_found|default_if_none:""}}<br/>
     </div>
     <div class="col-sm-3">
     {% if nearest_flare_star|length > 0 %}

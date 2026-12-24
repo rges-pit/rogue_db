@@ -288,6 +288,7 @@ class CutfileParam:
     label: str
     kind: str = 'number'
     choices: tuple = ()
+    limits: tuple = ()    # (lowest, highest) value that can be searched for, if a number has limits
 
 
 @dataclass(frozen=True)
@@ -302,6 +303,10 @@ class CutfileModelType:
 
 def _number(name, label):
     return CutfileParam(name, label)
+
+
+def _probability(name, label):
+    return CutfileParam(name, label, limits=(0, 1))
 
 
 def _text(name, label):
@@ -320,10 +325,10 @@ CUTFILE_SOURCE_PARAMS = (
     _text('nearest_variable_type', 'Nearest variable type'),
     _number('max_peak_periodogram', 'Max peak periodogram'),
     _number('period', 'Period [d]'),
-    _number('p_includes_ffp', 'P(inc FFP)'),
-    _number('p_includes_flares', 'P(inc flares)'),
-    _number('p_ffp_versus_flare', 'P(FFP vs flare)'),
-    _text('nothing_found', 'EncRoman nothing found'),
+    _probability('p_includes_ffp', 'P(inc FFP)'),
+    _probability('p_includes_flares', 'P(inc flares)'),
+    _probability('p_ffp_versus_flare', 'P(FFP vs flare)'),
+    CutfileParam('nothing_found', 'EncRoman nothing found', kind='choice', choices=('True', 'False')),
 )
 
 # The source parameters held in the SourceDiagnostics table rather than on the target.
@@ -644,9 +649,11 @@ def _param_filters(group, lookup_prefix, params):
                 )
         else:
             new = {}
+            # The form field refuses values outside the limits, and gives them to its input
+            limits = dict(zip(('min_value', 'max_value'), param.limits))
             for bound, lookup_expr in (('min', 'gte'), ('max', 'lte')):
                 new[f'{group}_{param.name}_{bound}'] = django_filters.NumberFilter(
-                    field_name=path, lookup_expr=lookup_expr, label=f'{param.label} {bound}',
+                    field_name=path, lookup_expr=lookup_expr, label=f'{param.label} {bound}', **limits,
                     widget=forms.NumberInput(attrs={
                         'class': _INPUT_CLASS, 'step': 'any', 'placeholder': bound,
                         'aria-label': f'{param.label} {bound}',

@@ -23,10 +23,10 @@ def run_source_diagnostics(target):
         'nearest_variable_type': '',
         'max_peak_periodogram': 0.0,
         'period': 0.0,
-        'p_includes_ffp': 0.0,
-        'p_includes_flares': 0.0,
-        'p_ffp_versus_flare': 0.0,
-        'nothing_found': True
+        'p_includes_ffp': None,
+        'p_includes_flares': None,
+        'p_ffp_versus_flare': None,
+        'nothing_found': None
     }
 
     default_passband = 'Roman_F146'
@@ -43,7 +43,7 @@ def run_source_diagnostics(target):
         diagnostics['p_includes_ffp'] = None
         diagnostics['p_includes_flares'] = None
         diagnostics['p_ffp_versus_flare'] = None
-        diagnostics['nothing_found'] = True
+        diagnostics['nothing_found'] = None
 
     entry = SourceDiagnostics.objects.create(target=target, **diagnostics)
     logger.info('Computed source diagnostics for ' + target.name)

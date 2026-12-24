@@ -58,6 +58,7 @@ from pyLIMA import event as mulens_event
 from pyLIMA.simulations import simulator
 from altaipony.fit_flares import fit_flares
 import numpy as np
+import pandas as pd
 import copy
 
 # The tests log in users who have enrolled in nothing, have no name or email, and have accepted no
@@ -1247,7 +1248,8 @@ class TestParameterInfo(TestCase):
         self.assertEqual(self.attribute(icon, 'data-bs-content'), 'Less than <b> & "quotes"')
 
     def test_every_parameter_of_the_event_page_is_described(self):
-        wanted = set(EVENT_DIAGNOSTIC_FIELDS) | {'start_time', 'duration'}
+        source_values = {'p_includes_ffp', 'p_includes_flares', 'p_ffp_versus_flare', 'nothing_found'}
+        wanted = set(EVENT_DIAGNOSTIC_FIELDS) | {'start_time', 'duration'} | source_values
 
         self.assertEqual(set(parameter_docs.EVENT_PARAMETERS), wanted)
         for name, (title, text) in parameter_docs.EVENT_PARAMETERS.items():
@@ -1376,9 +1378,9 @@ class TestModelComparisonDiagnostics(TestCase):
         straight_line = StraightLineModel(model_type='Straight line', chisq=100.0, BIC=110.0)
         cases = [
             (PSPLModel(model_type='PSPL microlensing', chisq=40.0, BIC=45.0),
-             dict(delta_chi2_PSPL=-60.0, delta_BIC_PSPL=-65.0)),
+             dict(delta_chi2_PSPL=60.0, delta_BIC_PSPL=65.0)),
             (FSPLModel(model_type='FSPL microlensing', chisq=30.0, BIC=35.0),
-             dict(delta_chi2_FSPL=-70.0, delta_BIC_FSPL=-75.0)),
+             dict(delta_chi2_FSPL=70.0, delta_BIC_FSPL=75.0)),
         ]
         for mulens, expected in cases:
             with self.subTest(model=mulens.model_type):
@@ -1427,7 +1429,7 @@ class TestModelComparisonDiagnostics(TestCase):
 
         self.assertEqual(results, dict(
             bestmulens_model_type='FSPL',
-            delta_chi2_PSPL=-60.0, delta_BIC_PSPL=-65.0, delta_chi2_FSPL=-70.0, delta_BIC_FSPL=-75.0,
+            delta_chi2_PSPL=60.0, delta_BIC_PSPL=65.0, delta_chi2_FSPL=70.0, delta_BIC_FSPL=75.0,
         ))
 
 
@@ -3089,12 +3091,12 @@ class TestIngestMSOSAlert(AlertPacketMixin, TestCase):
             'compute_source_diagnostics': 1,
         })
 
-        # A different alert for the same source is recorded
+        # A different alert for the same source is recorded; with the same times, it is of the same event
         other = self.packet()
         other['id'] = '12346'
         self.ingest(other)
         self.assertEqual(RGESAlert.objects.count(), 2)
-        self.assertEqual(Event.objects.count(), 2)
+        self.assertEqual(Event.objects.count(), 1)
 
 class TestpyAethraAlertSerializer(TestCase):
     """
@@ -3374,7 +3376,14 @@ class TestSourceDiagnostics(TestCase):
 
     @unittest.skipUnless(os.path.isfile(settings.ENCROMAN_MODEL_PATH), 'No EncRoman model file')
     def test_encroman_diagnostics(self):
-        entry = source_functions.run_source_diagnostics(self.target)
+        # Inference needs at least 7 days of data: add a further 10 days at the same cadence
+        last = max(datum.timestamp for datum in self.datums)
+        PhotometryReducedDatum.objects.bulk_create([PhotometryReducedDatum(
+            target=self.target, timestamp=last + datetime.timedelta(minutes=15 * i), brightness=17.0,
+            brightness_error=0.001, bandpass='Roman_F146', source_name='Roman_F146') for i in range(1, 961)])
+
+        with mock.patch.object(diagnostics.data_utils, 'plot_encroman_umap'):
+            entry = source_functions.run_source_diagnostics(self.target)
 
         self.assertTrue(
             0.0 <= entry.p_includes_ffp <= 1.0,
@@ -3387,6 +3396,33 @@ class TestSourceDiagnostics(TestCase):
         self.assertTrue(
             0.0 <= entry.p_ffp_versus_flare <= 1.0,
             f'p_ffp_versus_flare out of range: {entry.p_ffp_versus_flare}')
+
+class TestEncroManWithoutResult(TestCase):
+    """Where EncRoman can say nothing about a lightcurve, no values are recorded (the model isn't needed)"""
+
+    NO_RESULT = dict.fromkeys(['p_includes_ffp', 'p_includes_flares', 'p_ffp_versus_flare', 'nothing_found'])
+
+    def infer(self, times, pipe):
+        lightcurve = np.column_stack([times, np.full(len(times), 20.0), np.full(len(times), 0.01)])
+        with mock.patch.object(diagnostics, 'get_encroman_pipeline', return_value=pipe), \
+                mock.patch.object(diagnostics.data_utils, 'plot_encroman_umap') as plot:
+            result = diagnostics.encroman_inference(None, lightcurve, 'Roman_F146', {})
+        plot.assert_not_called()
+        return result
+
+    def test_lightcurve_shorter_than_seven_days(self):
+        pipe = mock.Mock()
+        self.assertEqual(self.infer(np.linspace(2460000.0, 2460006.0, 50), pipe), self.NO_RESULT)
+        pipe.predict_tables.assert_not_called()
+
+    def test_lightcurve_with_no_events(self):
+        # What the pipeline gives for data too sparse to find any event in
+        table = pd.DataFrame([dict(lc_id=0, n_events=0, p_includes_ffp=np.nan, p_includes_flares=np.nan,
+                                   p_ffp_vs_flare=np.nan, nothing_found=True)])
+        pipe = mock.Mock()
+        pipe.predict_tables.return_value = (table, None)
+        self.assertEqual(self.infer(np.arange(2460000.0, 2460030.0), pipe), self.NO_RESULT)
+        pipe.predict_tables.assert_called_once()
 
 class TestBaselineMagnitude(TestCase):
 
@@ -3716,6 +3752,52 @@ class TestCutfileSearch(TestCase):
         self.assertEqual(self.search(base + 'source_ra_max=150&source_nearest_variable_type=rrlyr'), ['CutfileA'])
         self.assertEqual(self.search(base + 'source_period_min=1.5&source_nearest_variable_type=cepheid'),
                          ['CutfileB'])
+
+    @override_settings(TOM_MFA_REQUIRED=None)
+    def test_encroman_inference_parameters(self):
+        # setUp's entries have had no inference, so no search on its results finds them
+        base = 'model_type=pspl&'
+        for query in ['source_nothing_found=True', 'source_nothing_found=False', 'source_p_includes_ffp_min=0',
+                      'source_p_includes_flares_min=0', 'source_p_ffp_versus_flare_min=0']:
+            self.assertEqual(self.search(base + query), [], query)
+
+        later = datetime.datetime(2099, 1, 1, tzinfo=datetime.timezone.utc)
+        self.make_diagnostics('CutfileA', later, p_includes_ffp=0.9, p_includes_flares=0.2,
+                              p_ffp_versus_flare=0.8, nothing_found=False)
+        self.make_diagnostics('CutfileB', later, p_includes_ffp=0.1, p_includes_flares=0.7,
+                              p_ffp_versus_flare=0.3, nothing_found=True)
+
+        for field, high, low in [('p_includes_ffp', 'CutfileA', 'CutfileB'),
+                                 ('p_includes_flares', 'CutfileB', 'CutfileA'),
+                                 ('p_ffp_versus_flare', 'CutfileA', 'CutfileB')]:
+            self.assertEqual(self.search(f'{base}source_{field}_min=0.5'), [high], field)
+            self.assertEqual(self.search(f'{base}source_{field}_max=0.5'), [low], field)
+        self.assertEqual(self.search(base + 'source_nothing_found=True'), ['CutfileB'])
+        self.assertEqual(self.search(base + 'source_nothing_found=False'), ['CutfileA'])
+
+        # The export gives the values searched on
+        self.client.force_login(User.objects.create_user('cutfile_user'))
+        url = reverse('cutfiles:list') + '?' + base + 'export=json&source_nothing_found=False'
+        source = self.client.get(url).json()['results'][0]['source']
+        self.assertEqual(source['p_includes_ffp'], 0.9)
+        self.assertEqual(source['p_includes_flares'], 0.2)
+        self.assertEqual(source['p_ffp_versus_flare'], 0.8)
+        self.assertIs(source['nothing_found'], False)
+
+    def test_probabilities_are_limited_to_between_0_and_1(self):
+        for name in ('p_includes_ffp', 'p_includes_flares', 'p_ffp_versus_flare'):
+            for bound in ('min', 'max'):
+                field = f'source_{name}_{bound}'
+                for value, valid in [('-0.1', False), ('0', True), ('0.5', True), ('1', True), ('1.1', False)]:
+                    filterset = CutfileFilterSet(QueryDict(f'{field}={value}'), queryset=EventModel.objects.all())
+                    self.assertEqual(filterset.form.is_valid(), valid, f'{field}={value}')
+                # ...and the input has the limits, for the browser to hold the user to
+                html = str(filterset.form[field])
+                self.assertIn('min="0"', html)
+                self.assertIn('max="1"', html)
+
+        # Other numbers have none
+        self.assertNotIn('max=', str(CutfileFilterSet(queryset=EventModel.objects.all()).form['source_period_max']))
 
     def test_latest_diagnostics_of_equal_age_is_the_last_made(self):
         moment = datetime.datetime(2099, 1, 1, tzinfo=datetime.timezone.utc)

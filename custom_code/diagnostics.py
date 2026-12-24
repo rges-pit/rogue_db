@@ -199,9 +199,6 @@ def calc_baseline_magnitude(lightcurve, passband, diagnostics):
 
     if lightcurve is None or len(lightcurve) == 0:
         logger.info('Skipping baseline magnitude: no ' + passband + ' datapoints available')
-        diagnostics['baseline_magnitude'] = None
-        diagnostics['baseline_mag_error'] = None
-        diagnostics['baseline_mag_passband'] = None
         return diagnostics
 
     median_mag = np.median(lightcurve[:,1])
@@ -225,12 +222,12 @@ def encroman_inference(source, lightcurve, passband, diagnostics):
     """
     from custom_code.encroman_pipeline import model_input, prior_shift, to_slot_grid
 
-    if lightcurve is None or len(lightcurve) == 0:
-        logger.info('Skipping baseline magnitude: no ' + passband + ' datapoints available')
+    if lightcurve is None or len(lightcurve) == 0 or lightcurve[:,0].max()-lightcurve[:,0].min() < 7.0:
+        logger.info('Skipping EncRoman inference: insufficient ' + passband + ' datapoints available')
         diagnostics['p_includes_ffp'] = None
         diagnostics['p_includes_flares'] = None
         diagnostics['p_ffp_versus_flare'] = None
-        diagnostics['nothing_found'] = True
+        diagnostics['nothing_found'] = None
         return diagnostics
 
     # Fraction of FFPs among light curves holding an FFP or flares; 0.5 = as calibrated
@@ -252,6 +249,16 @@ def encroman_inference(source, lightcurve, passband, diagnostics):
     # Compute model predictions
     lc_table, events = pipe.predict_tables(xs, ids=truth.lc_id)
     res = truth.merge(lc_table, on="lc_id")
+
+    # With no events found (too little usable data) the probabilities are NaN, which the database
+    # would rank above any number, so record that there is no result
+    if np.isnan(res['p_includes_ffp'][0]):
+        logger.info('No EncRoman result: no events could be found in the ' + passband + ' lightcurve')
+        diagnostics['p_includes_ffp'] = None
+        diagnostics['p_includes_flares'] = None
+        diagnostics['p_ffp_versus_flare'] = None
+        diagnostics['nothing_found'] = None
+        return diagnostics
 
     # Model computes probabilities based on an equal prior, so now
     # adjust to the set prior

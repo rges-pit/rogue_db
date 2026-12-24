@@ -231,6 +231,46 @@
     form.addEventListener('input', updateSectionCounts);
     form.addEventListener('change', updateSectionCounts);
 
+    // Some numbers have limits (probabilities are from 0 to 1). A value outside them is marked as
+    // it is typed, and stops a search or a save, with a message.
+    function outOfRange(el) {
+        return el.validity.rangeUnderflow || el.validity.rangeOverflow;
+    }
+    function markOutOfRange() {
+        criteriaFields().forEach(el => el.classList.toggle('is-invalid', outOfRange(el)));
+        // ...and say what the limits are beneath the pair of inputs, where it is seen
+        form.querySelectorAll('input[min][max]').forEach(el => {
+            const column = el.closest('.input-group').parentElement;
+            let note = column.querySelector('.range-error');
+            if (!Array.from(column.querySelectorAll('input')).some(outOfRange)) {
+                if (note) note.remove();
+            } else if (!note) {
+                note = document.createElement('div');
+                note.className = 'range-error text-danger small';
+                note.textContent = 'Must be between ' + el.min + ' and ' + el.max + '.';
+                column.appendChild(note);
+            }
+        });
+    }
+    form.addEventListener('input', markOutOfRange);
+
+    // The browser can't point at a field in a closed section or a tab that isn't showing, so show
+    // where it is and say what is wrong. (Fired for each invalid field: the first is reported.)
+    form.addEventListener('invalid', e => {
+        e.preventDefault();
+        const el = e.target;
+        markOutOfRange();
+        if (el !== form.querySelector(':invalid')) return;
+        showTab('query-tab');
+        const section = el.closest('.accordion-collapse');
+        if (section) bootstrap.Collapse.getOrCreateInstance(section, {toggle: false}).show();
+        setStatus(el.getAttribute('aria-label') + ' must be between ' + el.min + ' and ' + el.max + '.', 'danger');
+        setTimeout(() => {  // once the tab and section have opened
+            el.focus({preventScroll: true});
+            el.scrollIntoView({block: 'center'});
+        }, 400);
+    }, true);
+
     // The form is kept for as long as the browser tab is open, so that a user can go to an event's
     // page, or anywhere else, and come back to the criteria as they left them. Clear removes them.
     // (Browser storage can be unavailable, in which case the form is just not kept.)
@@ -317,6 +357,7 @@
         // Every criteria field, including any held in the panes of model types that aren't
         // showing. The model types searched stay: they pick what's searched, they aren't a criterion.
         criteriaFields().forEach(el => { el.value = ''; });
+        markOutOfRange();
         asOfInput.value = '';  // back to searching everything in the database
         updateAsOfNote();
         updateSectionCounts();
@@ -328,6 +369,7 @@
         // A JSON snapshot of the form's criteria, stamped with the moment its models are
         // limited to: a loaded cutfile's own, or else when the results on show were read, so
         // that running the cutfile later finds the models that were there to be seen.
+        if (!form.checkValidity()) return;  // says which value is wrong
         const resultsTable = document.querySelector('[data-searched-at]');
         const timestamp = asOfInput.value || (resultsTable && resultsTable.dataset.searchedAt);
         if (!timestamp) {
@@ -393,7 +435,12 @@
                 if (option) el.value = option.value;
             }
             if (el.value === '' && value !== null && value !== '') unplaced.push(name);  // e.g. a target not in the list
+            if (outOfRange(el)) {
+                el.value = '';
+                unplaced.push(name + ' (must be between ' + el.min + ' and ' + el.max + ')');
+            }
         });
+        markOutOfRange();
 
         syncModelTypes();
 

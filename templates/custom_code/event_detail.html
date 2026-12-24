@@ -87,31 +87,9 @@
                 <div class="event-params-key"><span class="event-params-key-text">Frac below baseline</span>{% param_info 'frac_below_baseline' %}</div>
                 <div class="event-params-value">{{diagnostics.frac_below_baseline|floatformat:3}}</div>
               </div>
-            </div>
-          </div>
-
-
-          <div class="event-params-group">
-            <div class="event-params-grid">
               <div class="event-params-cell">
                 <div class="event-params-key"><span class="event-params-key-text">Max below base [mag]</span>{% param_info 'max_excursion_below_baseline' %}</div>
                 <div class="event-params-value">{{diagnostics.max_excursion_below_baseline|floatformat:3}}</div>
-              </div>
-              <div class="event-params-cell">
-                <div class="event-params-key"><span class="event-params-key-text">P(inc FFP)</span>{% param_info 'p_includes_ffp' %}</div>
-                <div class="event-params-value">{{source_diagnostics.p_includes_ffp|floatformat:3}}</div>
-              </div>
-              <div class="event-params-cell">
-                <div class="event-params-key"><span class="event-params-key-text">P(inc flares)</span>{% param_info 'p_includes_flares' %}</div>
-                <div class="event-params-value">{{source_diagnostics.p_includes_flares|floatformat:3}}</div>
-              </div>
-              <div class="event-params-cell">
-                <div class="event-params-key"><span class="event-params-key-text">P(FFP vs flare)</span>{% param_info 'p_ffp_versus_flare' %}</div>
-                <div class="event-params-value">{{source_diagnostics.p_ffp_versus_flare|floatformat:3}}</div>
-              </div>
-              <div class="event-params-cell">
-                <div class="event-params-key"><span class="event-params-key-text">EncRoman nothing found</span>{% param_info 'nothing_found' %}</div>
-                <div class="event-params-value">{{source_diagnostics.nothing_found}}</div>
               </div>
             </div>
           </div>

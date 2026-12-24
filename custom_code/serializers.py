@@ -119,7 +119,7 @@ class MSOSAlertSerializer(serializers.Serializer):
         # An alert is identified by its packet ID, source, origin and event; the rest goes in
         # defaults so that it is used only when the alert is first recorded.
         alert, created = RGESAlert.objects.get_or_create(
-            alert_id=get_alert_id('MSOS'),
+            alert_id=validated_data['id'],
             roman_id=validated_data['objname'],
             event=e,
             alert_origin='MSOS',    # Classifier name needed in alert packet
@@ -248,7 +248,7 @@ class pyAethraAlertSerializer(serializers.Serializer):
     RA = serializers.FloatField(source='ra')
     Dec = serializers.FloatField(source='dec')
     FFP_candidate = serializers.BooleanField(source='alert_ffp_candidate')
-    classification = serializers.CharField(source='classification')
+    classification = serializers.CharField()
     t0 = serializers.FloatField(source='alert_t0')
     tE = serializers.FloatField(source='alert_tE')
     u0 = serializers.FloatField(source='alert_u0')
@@ -307,14 +307,15 @@ class pyAethraAlertSerializer(serializers.Serializer):
         else:
             logger.info('Existing event ' + e.event_id)
 
-        # An alert is identified by an ID generated here (the packet has none), its source, origin
-        # and event; the rest goes in defaults so that it is used only when the alert is first recorded.
+        # The packet has no alert ID, so an alert is identified by its source, origin and event. The
+        # rest goes in defaults, including an ID generated here, so that it is used only when the alert
+        # is first recorded.
         alert, created = RGESAlert.objects.get_or_create(
-            alert_id = get_alert_id('pyAethra'),
             roman_id=validated_data['objname'],
             event=e,
             alert_origin='pyaethra',    # Classifier name needed in alert packet
             defaults=dict(
+                alert_id=get_alert_id('pyAethra'),
                 target=t,
                 ra=s.ra.deg,
                 dec=s.dec.deg,

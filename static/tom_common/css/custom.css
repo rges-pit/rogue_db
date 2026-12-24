@@ -207,13 +207,25 @@ li {
   row-gap: 6px;
 }
 
-/* Forces every cell onto a single row, regardless of how many there are --
-   minmax(130px, 1fr) above wraps once a group has enough cells that 130px
-   columns no longer all fit, which left a group's extra cell(s) stranded
-   alone on their own row. minmax(0, ...) removes that per-column minimum, so
-   auto-fit never wraps; columns just get narrower to share the row instead. */
+/* Keeps a group's cells on one row: the grid above wraps once 130px columns
+   no longer all fit, which left a group's extra cell(s) stranded alone on
+   their own row. Here the cells share the row equally, but none gets narrower
+   than its value (a Julian Date is the longest), so values can't run into each
+   other. Only if the values alone don't fit (a very narrow screen) does it wrap. */
 .event-params-grid--single-row {
-  grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.event-params-grid--single-row > .event-params-cell {
+  flex: 1 1 0;
+  min-width: min-content;
+}
+
+/* The names don't count towards that width: they are shortened instead */
+.event-params-grid--single-row .event-params-key {
+  width: 0;
+  min-width: 100%;
 }
 
 .event-params-cell {

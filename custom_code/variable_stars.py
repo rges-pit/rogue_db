@@ -133,8 +133,8 @@ def calc_periodogram(target, lightcurve, diagnostics):
     frequency, power = LombScargle(lightcurve[:,0], lightcurve[:,1]).autopower()
 
     # Filter out periods lower than 0.5d as they will be noise-dominated
-    min_freq = 1.0 / 0.5
-    idx = np.where(frequency >= min_freq)
+    max_freq = 1.0 / 0.5
+    idx = np.where(frequency <= max_freq)
     frequency = frequency[idx]
     power = power[idx]
 
